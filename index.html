@@ -933,8 +933,10 @@ function makeApi(io) {
       }
       return [...m.values()].sort((a, b) => b.first - a.first);
     },
-    async saveRow(d, wide) {
-      const rows = await sessRows(d.plan, d.sid, wide);
+    /** known：畫面上已經有的這一場名單（幾秒內才同步過）。有的話不用先讀一次，存檔只要一次請求；
+     *  萬一這幾秒內別人剛好用了同一個號碼，背景的撞號檢查會處理 */
+    async saveRow(d, wide, known) {
+      const rows = known || await sessRows(d.plan, d.sid, wide);
       const row = Object.assign(applySave(rows, d), { sid: d.sid, day: dayOf(Date.now()), pd: d.plan + "|" + d.sid });
       const old = rows.find(r => r.id === row.id); if (old && old.day) row.day = old.day;
       await io.put("rows", row.id, row);
@@ -993,13 +995,17 @@ function makeApi(io) {
           Object.assign(ref, setup);
           await io.putRef({ json: JSON.stringify(ref), v: Date.now() + Math.random() });
         }
-        for (const p0 of planOps.upsert) {
+        // 同時送出（Google 版會合併成一次請求）：先查要開新場次的方案，再一次寫入全部方案和版本號
+        const cur = await Promise.all(planOps.upsert.map(p0 => p0.__start ? io.getDoc("plans", p0.id) : null));
+        const writes = [];
+        planOps.upsert.forEach((p0, i) => {
           const p = clean(p0);
-          if (p0.__start && sameStart(await io.getDoc("plans", p.id), p)) continue;   // 別人已經開了這一場：沿用
-          await io.put("plans", p.id, p);
-        }
-        for (const id of planOps.remove) await io.put("plans", id, { id, deleted: true, at: Date.now() });
-        if (planOps.upsert.length || planOps.remove.length) await io.bumpV();
+          if (p0.__start && sameStart(cur[i], p)) return;   // 別人已經開了這一場：沿用
+          writes.push(io.put("plans", p.id, p));
+        });
+        for (const id of planOps.remove) writes.push(io.put("plans", id, { id, deleted: true, at: Date.now() }));
+        if (planOps.upsert.length || planOps.remove.length) writes.push(io.bumpV());
+        await Promise.all(writes);
         const check = await api.getReference();
         const ok = planOps.upsert.every(p0 => {
           const p = clean(p0), x = check.plans.find(y => y.id === p.id);
@@ -1007,7 +1013,7 @@ function makeApi(io) {
           return x && JSON.stringify(x) === JSON.stringify(normRef({ plans: [p] }).plans[0]);
         }) && planOps.remove.every(id => !check.plans.some(y => y.id === id))
           && keys.every(k => JSON.stringify(check[k]) === JSON.stringify(normRef({ [k]: setup[k] })[k] ?? setup[k]));
-        if (ok) return true;
+        if (ok) return check;   // 回傳剛讀到的資料庫，呼叫的人不用再讀一次
         await new Promise(r => setTimeout(r, 150 + Math.random() * 400));
       }
       throw new Error("同時有其他人在修改資料庫，請再按一次儲存");
@@ -1200,11 +1206,13 @@ function renderHeader() {
 // 管理者：只有擁有者（你本人）能設定／重設管理密碼；知道密碼的人登入後一直有效
 // 密碼只存「雜湊值」
 /** Google 版：雜湊再交給伺服器換算（加上只有伺服器知道的金鑰），資料庫裡存的、畫面比對的都是換算後的值 */
+const tagMemo = new Map();   // 換算過的不用再問伺服器（同一組密碼換算結果永遠一樣）
 async function passHash(scope, pass) {
   const c = await rawHash(scope, pass);
   if (!gas) return c;
+  if (tagMemo.has(c)) return tagMemo.get(c);
   const t = (await gas.tag([c]))[0];
-  credOf.set(t, c);
+  credOf.set(t, c); tagMemo.set(c, t);
   return t;
 }
 async function rawHash(scope, pass) {
@@ -1314,7 +1322,9 @@ $("#sAddPlan").onclick = async () => {
   $("#sAddPlan").disabled = true; $("#sAddPlan").textContent = "建立中…";
   try {
     // 你在選擇的這段時間，可能已經有同一場的人先建立了：先重新確認
-    try { await loadRef(true); } catch (e) {}
+    // 重新讀資料庫、換算新場次的密碼，兩件事同時送出（合併成一次請求）
+    const newId = src ? src.id : "p" + uid();
+    const [, ph0] = await Promise.all([loadRef(true).catch(() => {}), passHash(newId, pendingPass)]);
     const early = await findTodayPlan(pendingPass);
     if (early) { setUnlocked(early.id, early.passHash); pendingPass = ""; toast(`「${early.name}」剛剛已經有人建立了，已幫你加入`); enterPlan(early.id); return; }
     const srcBefore = src ? clone(planById(src.id)) : null;
@@ -1322,31 +1332,40 @@ $("#sAddPlan").onclick = async () => {
     let id, ph;
     if (src) {
       // 沿用過往方案：開新的一場（新的場次編號），舊名單原封不動留在後台
-      id = src.id; ph = await passHash(id, pendingPass);
+      id = newId; ph = ph0;
       const np = next.plans.find(p => p.id === id);
       Object.assign(np, { name, passHash: ph, passDay: today(), __start: true });
       newSession(np, $("#sStaff").value.trim());
     } else {
-      id = "p" + uid(); ph = await passHash(id, pendingPass);
+      id = newId; ph = ph0;
       const np = { id, name, packages: [], passHash: ph, passDay: today(), created: Date.now(), by: $("#sStaff").value.trim() };
       newSession(np, np.by);
       next.plans.unshift(np);
     }
     if (await commitSetup(next, `已建立今日的「${name}」，請把密碼告訴同一場的人`)) {
-      // 存完再確認幾次（等別人的存檔也到達）：如果同一時間別人也用這組密碼建立了，以最早的那一場為準，撤回自己這一場
-      let win = null;
-      for (let t = 0; t < 3 && !(win && win.id !== id); t++) {
-        await new Promise(r => setTimeout(r, 400 + Math.random() * 500));
-        try { reference = normRef(await Backend.call("getReference")); rebuild(); } catch (e) {}
-        win = await findTodayPlan(pendingPass);
-      }
-      if (win && win.id !== id) {
+      // 如果同一時間別人也用這組密碼建立了，以最早的那一場為準，撤回自己這一場
+      const pass = pendingPass, mine = id;
+      const yieldTo = async () => {
+        const win = await findTodayPlan(pass);
+        if (!win || win.id === mine) return null;
         const undo = clone(reference);
-        if (srcBefore) undo.plans = undo.plans.map(p => p.id === id ? srcBefore : p); else undo.plans = undo.plans.filter(p => p.id !== id);
+        if (srcBefore) undo.plans = undo.plans.map(p => p.id === mine ? srcBefore : p); else undo.plans = undo.plans.filter(p => p.id !== mine);
         await commitSetup(undo, `「${win.name}」剛剛已經有人建立了，已幫你加入`);
-        id = win.id; ph = win.passHash;
-      }
+        return win;
+      };
+      // 存檔時已經讀回最新的資料庫：先用它確認一次，馬上進入
+      const w = await yieldTo();
+      if (w) { id = w.id; ph = w.passHash; }
       setUnlocked(id, ph); pendingPass = ""; if (id === currentPlan) currentPlan = ""; enterPlan(id);
+      // 之後在背景再確認兩次（等別人的存檔也到達），不用讓人等
+      if (!w) (async () => {
+        for (let t = 0; t < 2; t++) {
+          await new Promise(r => setTimeout(r, 800 + Math.random() * 700));
+          try { reference = normRef(await Backend.call("getReference")); rebuild(); } catch (e) { continue; }
+          const w2 = await yieldTo();
+          if (w2) { setUnlocked(w2.id, w2.passHash); if (currentPlan === mine) enterPlan(w2.id); return; }
+        }
+      })().catch(() => {});
     }
   } finally { $("#sAddPlan").disabled = false; $("#sAddPlan").textContent = "建立並進入"; }
 };
@@ -1687,7 +1706,8 @@ $("#saveBtn").onclick = async () => {
   const wasEditing = editing;
   $("#saveBtn").disabled = true; $("#saveBtn").textContent = "儲存中…"; $("#dot").className = "dot busy";
   try {
-    const r = await Backend.call("saveRow", d, isAdmin());
+    // 這一場的名單已經同步過（version 有值）就直接用，省掉存檔前的讀取
+    const r = await Backend.call("saveRow", d, isAdmin(), version ? rawRows : null);
     const { clash, ...saved } = r;
     toast((wasEditing ? "已更新 " : "已儲存 ") + r.serial + " 號" + (c.error ? "（有提醒，請確認）" : ""));
     // 先把這筆直接放進畫面，不用等重新讀取
@@ -1989,8 +2009,8 @@ async function commitSetup(next, msg) {
     const before = new Map(reference.plans.map(p => [p.id, JSON.stringify(p)]));
     const planOps = { upsert: next.plans.filter(p => before.get(p.id) !== JSON.stringify(p)), remove: reference.plans.filter(p => !next.plans.some(x => x.id === p.id)).map(p => p.id) };
     planOps.upsert = planOps.upsert.map(p => starts.has(p.id) ? Object.assign({}, p, { __start: true }) : p);
-    await Backend.call("saveSetup", setup, planOps);
-    reference = normRef(await Backend.call("getReference")); rebuild();
+    const got = await Backend.call("saveSetup", setup, planOps);
+    reference = normRef(got && got.plans ? got : await Backend.call("getReference")); rebuild();
     renderBulkFee(); renderDb(); recompute(); renderData(); preview();
     toast(msg); poll(true);
     return true;
