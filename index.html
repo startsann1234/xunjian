@@ -937,12 +937,18 @@ function makeApi(io) {
      *  萬一這幾秒內別人剛好用了同一個號碼，背景的撞號檢查會處理 */
     async saveRow(d, wide, known) {
       const rows = known || await sessRows(d.plan, d.sid, wide);
+      return api.putRow(api.prepRow(d, rows), wide, !(d.serial === "" || d.serial == null));
+    },
+    /** 只在這台裝置算出要存的那一筆（檢查流水號、決定編號），不連線 */
+    prepRow(d, rows) {
       const row = Object.assign(applySave(rows, d), { sid: d.sid, day: dayOf(Date.now()), pd: d.plan + "|" + d.sid });
       const old = rows.find(r => r.id === row.id); if (old && old.day) row.day = old.day;
+      return row;
+    },
+    /** 寫入一筆（重送同一筆也沒關係）；撞號檢查放到背景進行，存檔不用等它 */
+    async putRow(row, wide, explicit) {
       await io.put("rows", row.id, row);
-      const explicit = !(d.serial === "" || d.serial == null);
-      // 撞號檢查放到背景進行，存檔不用等它
-      const clash = fixSerialClash(sessRows, io.put, d.plan, d.sid, wide, row, explicit);
+      const clash = fixSerialClash(sessRows, io.put, row.plan, row.sid, wide, row, explicit);
       return Object.assign({}, row, { clash });
     },
     /** 費用分頁一次存多筆：只改費用欄位（以資料庫裡最新的那一筆為準），10 筆一組同時寫入 */
@@ -1080,6 +1086,8 @@ function gasIo() {
     whoami: () => call("whoami"),
     tag: creds => call("tag", creds),
     setStaffCode: cred => call("setStaffCode", cred),
+    findPlan: pass => call("findPlan", pass),
+    startPlan: (pass, plan) => call("startPlan", pass, plan),
   };
 }
 /** 網頁放在 GitHub 等其他網址時：用一般網路請求連到 Google 試算表（不帶登入資料，多個 Google 帳號也不受影響） */
@@ -1113,6 +1121,8 @@ function remoteIo(url) {
     whoami: () => call("whoami"),
     tag: creds => call("tag", creds),
     setStaffCode: cred => call("setStaffCode", cred),
+    findPlan: pass => call("findPlan", pass),
+    startPlan: (pass, plan) => call("startPlan", pass, plan),
   };
 }
 /** Google 版每次請求都附上這台裝置知道的密碼雜湊，伺服器據此決定能讀寫哪些資料 */
@@ -1279,6 +1289,28 @@ function enterPlan(id) {
   poll(true);
   toast("已進入「" + planName() + "」");
 }
+/** 伺服器（新版 Google 版）回傳的場次：放進資料庫、記住密碼 */
+async function adoptPlan(res, pass) {
+  const p = res.plan, c = await rawHash(p.id, pass);
+  credOf.set(res.tag, c); tagMemo.set(c, res.tag);
+  reference.plans = [p].concat(reference.plans.filter(x => x.id !== p.id));
+  reference = normRef(reference); rebuild();
+  setUnlocked(p.id, res.tag);
+}
+const unsupported = e => /不支援的動作/.test(String(e && e.message || e));
+/** Google 版用伺服器找今日場次。null = 不是 Google 版或伺服器是舊版（改用原本的方式）；false = 連線失敗；{plan} = 找到或沒找到（plan 為 null） */
+async function serverFind(pass) {
+  if (!gas || !gas.findPlan) return null;
+  try {
+    const res = await gas.findPlan(pass);
+    if (!res) return { plan: null };
+    await adoptPlan(res, pass);
+    return { plan: res.plan };
+  } catch (e) {
+    if (unsupported(e)) return null;
+    toast("連線失敗：" + e.message); return false;
+  }
+}
 /** 今天用這組密碼的場次；萬一同時有兩場（兩人同時建立），以最早開場的那一場為準 */
 const sessStart = p => { const s = (p.sessions || []).find(x => x.sid === p.sid); return s ? s.at || 0 : p.created || 0; };
 async function findTodayPlan(pass) {
@@ -1291,8 +1323,16 @@ $("#sOk").onclick = async () => {
   if (!needName()) return;
   const pass = $("#sPass").value.trim();
   if (!pass) { toast("請輸入今日場次密碼"); $("#sPass").focus(); return; }
-  try { await loadRef(true); } catch (e) {}   // 先拿最新的場次，避免兩個人同時建立
-  const found = await findTodayPlan(pass);
+  // Google 版：伺服器直接找今天用這組密碼的場次，一次請求就好
+  $("#sOk").disabled = true;
+  let quick;
+  try { quick = await serverFind(pass); } finally { $("#sOk").disabled = false; }
+  if (quick === false) return;
+  if (quick && quick.plan) { enterPlan(quick.plan.id); return; }
+  if (!quick) {   // 伺服器還是舊版：用原本的方式
+    try { await loadRef(true); } catch (e) {}   // 先拿最新的場次，避免兩個人同時建立
+  }
+  const found = quick ? null : await findTodayPlan(pass);
   if (found) { setUnlocked(found.id, found.passHash); enterPlan(found.id); return; }
   if (pass.length < 4) { toast("場次密碼至少 4 個字"); $("#sPass").select(); return; }
   // 今天第一個用這組密碼的人：建立這一場
@@ -1321,6 +1361,25 @@ $("#sAddPlan").onclick = async () => {
   if (reference.plans.some(p => p.name === name && (!src || p.id !== src.id))) { toast("已經有同名的場次，請換一個名稱"); return; }
   $("#sAddPlan").disabled = true; $("#sAddPlan").textContent = "建立中…";
   try {
+    // Google 新版：伺服器在一次請求裡完成「今天已經有人用這組密碼開了就加入，否則建立」，兩人同時建立也只會有一場
+    if (gas && gas.startPlan) {
+      const by = $("#sStaff").value.trim();
+      const np = src ? Object.assign(clone(planById(src.id)), { name }) : { id: "p" + uid(), name, packages: [], created: Date.now(), by };
+      newSession(np, by);
+      try {
+        const res = await gas.startPlan(pendingPass, np);
+        await adoptPlan(res, pendingPass);
+        pendingPass = "";
+        if (res.plan.id === currentPlan) currentPlan = "";
+        enterPlan(res.plan.id);
+        toast(res.joined ? `「${res.plan.name}」剛剛已經有人建立了，已幫你加入` : `已建立今日的「${name}」，請把密碼告訴同一場的人`);
+        poll(true);
+        return;
+      } catch (e) {
+        if (!unsupported(e)) { alertBox("建立失敗：" + e.message); return; }
+        // 伺服器是舊版：改用下面原本的方式
+      }
+    }
     // 你在選擇的這段時間，可能已經有同一場的人先建立了：先重新確認
     // 重新讀資料庫、換算新場次的密碼，兩件事同時送出（合併成一次請求）
     const newId = src ? src.id : "p" + uid();
@@ -1498,12 +1557,14 @@ async function poll(force) {
   let lost = false;
   try {
     const j = await Backend.call("getState", force ? "" : version, currentPlan, curSid(), isAdmin());
-    $("#dot").className = "dot on";
+    $("#dot").className = pendingRows.size ? "dot busy" : "dot on";
     if (j.refVersion !== undefined && refVersion !== null && j.refVersion !== refVersion) { refVersion = j.refVersion; await loadRef(true); }
     else if (j.refVersion !== undefined) refVersion = j.refVersion;
     if (!planById(currentPlan) || !canAccess(currentPlan)) lost = true;
     else if (j.changed) {
       version = j.version; rawRows = j.rows || [];
+      // 還在背景送出的資料留在畫面上
+      for (const p of pendingRows.values()) if (p.plan === currentPlan && p.sid === curSid()) rawRows = rawRows.filter(x => x.id !== p.id).concat(p);
       checks = new Map((j.checks || []).filter(c => c.checked || c.count > 0 || c.count < 0).map(c => [c.serial + "|" + c.color, c]));
       applyPendingChecks();
       recompute();
@@ -1693,6 +1754,49 @@ $("#fItems").addEventListener("input", () => { suggest(); preview(); });
 $("#fItems").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#saveBtn").click(); } });
 $("#cancelBtn").onclick = () => { resetForm(); goReturn(); };
 
+/* ---------- 背景送出：按儲存後不用等伺服器
+ * pendingRows：已經顯示在畫面、還沒確認存進伺服器的資料（同步時保留在畫面上，不會一閃不見）
+ * 送出時把排隊中的資料一次送出（合併成一次請求）；失敗自動重試，最後還是失敗才通知 */
+const pendingRows = new Map(), sendQ = [];
+let sending = false;
+function syncDot() {
+  const n = pendingRows.size;
+  if (n) { $("#dot").className = "dot busy"; $("#dot").title = `還有 ${n} 筆正在送出`; }
+  else if ($("#dot").classList.contains("busy")) { $("#dot").className = "dot on"; $("#dot").title = ""; }
+}
+function queueRow(row, explicit, wide) { sendQ.push({ row, explicit, wide, tries: 0 }); syncDot(); pumpQ(); }
+async function pumpQ() {
+  if (sending) return;
+  sending = true;
+  try {
+    while (sendQ.length) {
+      // 同一筆排了好幾次（例如剛存又馬上修改）：只送最新的
+      const byId = new Map(); sendQ.splice(0).forEach(b => byId.set(b.row.id, b));
+      const list = [...byId.values()].filter(b => pendingRows.get(b.row.id) === b.row);
+      const res = await Promise.allSettled(list.map(b => Backend.call("putRow", b.row, b.wide, b.explicit)));
+      const retry = [];
+      res.forEach((r, i) => {
+        const b = list[i];
+        if (r.status === "fulfilled") {
+          if (pendingRows.get(b.row.id) === b.row) pendingRows.delete(b.row.id);
+          r.value.clash.then(f => {
+            if (!f.movedFrom) return;
+            if (b.explicit) alertBox(`流水號 ${f.movedFrom} 剛好被別人同時用掉了，這一筆改存為 ${f.serial} 號。`);
+            else toast(`${f.movedFrom} 號剛好被別人用了，這一筆改存為 ${f.serial} 號`);
+            poll(true);
+          }).catch(() => {});
+          return;
+        }
+        const msg = (r.reason && r.reason.message) || String(r.reason);
+        if (++b.tries < 4 && !/權限|密碼|通行碼/.test(msg)) { retry.push(b); return; }
+        if (pendingRows.get(b.row.id) === b.row) pendingRows.delete(b.row.id);
+        alertBox(`第 ${b.row.serial} 號沒有存進去（${msg}）\n輸入的項目：${b.row.items}\n\n請重新輸入這一筆。`);
+      });
+      syncDot();
+      if (retry.length) { await new Promise(r => setTimeout(r, 1500 * retry[0].tries)); sendQ.unshift(...retry); }
+    }
+  } finally { sending = false; syncDot(); poll(true); }
+}
 $("#saveBtn").onclick = async () => {
   const d = formData();
   if (!currentPlan) { openStart(true); return; }
@@ -1704,6 +1808,20 @@ $("#saveBtn").onclick = async () => {
   }
   const c = engine.computeRow(d.items, d.subsidy, d.fee_type, d.amount_override);
   const wasEditing = editing;
+  // 這一場的名單已經同步過：先放進畫面、清空表單，馬上可以輸入下一筆；資料在背景送到伺服器
+  if (version) {
+    let row;
+    try { row = await Backend.call("prepRow", d, rawRows); }
+    catch (e) { await alertBox("無法儲存：" + e.message); $("#fSerial").focus(); return; }
+    pendingRows.set(row.id, row);
+    rawRows = rawRows.filter(x => x.id !== row.id).concat(row); recompute(); renderData();
+    toast((wasEditing ? "已更新 " : "已儲存 ") + row.serial + " 號" + (c.error ? "（有提醒，請確認）" : ""));
+    queueRow(row, !(d.serial === "" || d.serial == null), isAdmin());
+    if (returnTab) returnRow = row.id;
+    resetForm(); checkItems(false);
+    if (!goReturn()) $("#fItems").focus();
+    return;
+  }
   $("#saveBtn").disabled = true; $("#saveBtn").textContent = "儲存中…"; $("#dot").className = "dot busy";
   try {
     // 這一場的名單已經同步過（version 有值）就直接用，省掉存檔前的讀取
@@ -1728,6 +1846,7 @@ $("#saveBtn").onclick = async () => {
 };
 $("#deleteBtn").onclick = async () => {
   const r = rows.find(x => x.id === editing);
+  if (r && pendingRows.has(r.id)) { toast("這一筆還在送出，請過幾秒再刪除"); return; }
   if (!r || !await confirmBox(`確定刪除 ${r.serial} 號（${r.items}）？\n刪除後無法復原，名單上會留下空白的 ${r.serial} 號。`, "刪除")) return;
   try { await Backend.call("deleteRow", r.id); toast("已刪除 " + r.serial + " 號"); returnRow = null; resetForm(); poll(true); goReturn(); }
   catch (e) { alertBox("刪除失敗：" + e.message); }
