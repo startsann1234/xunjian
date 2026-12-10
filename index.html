@@ -1,0 +1,2417 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>巡檢醫令代碼轉換器</title>
+<meta name="claude:search" content="巡檢醫令代碼轉換器：選擇方案後輸入流水號與檢驗項目簡稱，自動轉換成醫令代碼、計算金額與費用醫令。名單以 Excel 樣式依流水號排列並可匯出，試管頁可依顏色統計數量並逐號打勾核對，資料庫頁可查看與編輯單項醫令、套組、費用種類與試管種類。適合手機操作。">
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #fff; --ink: #1d2733; --muted: #6b7785; --line: #dde3ea;
+    --accent: #1f6feb; --accent-ink: #fff; --ok: #1a7f37; --okbg: #dcf5e3; --warn-bg: #fff4c2; --warn: #8a6100;
+    --err: #c62828; --chip: #eef3fb; --grid: #d4d9df; --gridhead: #eef1f4; --xlsel: #e8f0fe;
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.45 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; max-width: 1200px; margin: 0 auto; }
+  .bar h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #aaa; flex: none; }
+  .dot.on { background: var(--ok); } .dot.off { background: var(--err); } .dot.busy { background: #e0a800; }
+  .pill { border: 1px solid var(--line); background: var(--bg); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+  #planBtn { margin-left: auto; max-width: 55%; font-weight: 700; color: var(--accent); }
+  #staffBtn { max-width: 34%; }
+  nav { display: flex; max-width: 1200px; margin: 0 auto; padding: 0 6px; }
+  nav button { flex: 1; position: relative; border: 0; background: none; font: inherit; font-size: 15px; padding: 7px 2px; color: var(--muted); border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; overflow: visible; }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+  nav .cnt { font-size: 12px; margin-left: 2px; }
+  nav .badge { display: inline-block; background: #ffd54f; color: #5a4000; border-radius: 999px; font-size: 11px; font-weight: 700; padding: 0 5px; line-height: 16px; margin-left: 3px; vertical-align: 2px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 16px; margin: 0 0 8px; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  input[type=text], input[type=number], input[type=password], input:not([type]) { width: 100%; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .inrow { display: flex; gap: 8px; align-items: flex-end; }
+  .grow { flex: 1; } .w-serial { width: 86px; flex: none; } .w-amt { width: 112px; flex: none; }
+  #fSerial { font-size: 20px; font-weight: 800; color: var(--accent); text-align: center; padding: 5px 4px; }
+  .formhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .formhead h2 { margin: 0; }
+  #serialHint { font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chips:empty { margin-top: 0; }
+  .chip { border: 1px solid var(--line); background: var(--chip); border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 14px; cursor: pointer; color: var(--ink); }
+  .chip.sel { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .chip small { color: var(--muted); margin-left: 4px; }
+  .chip.sel small { color: #dbe7ff; }
+  .btn { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 9px 14px; font: inherit; cursor: pointer; color: var(--ink); white-space: nowrap; }
+  .btn.small { padding: 6px 12px; font-size: 14px; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  .btn.danger { color: var(--err); border-color: #f0c4c4; }
+  .btn.danger.primary { background: var(--err); border-color: var(--err); color: #fff; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .actions .primary { flex: 1; min-width: 120px; }
+  .preview { margin: 10px 0 0; border-radius: 8px; background: var(--bg); padding: 8px 10px; font-size: 13px; display: grid; grid-template-columns: 64px minmax(0,1fr); gap: 2px 8px; }
+  .preview dt { color: var(--muted); } .preview dd { margin: 0; word-break: break-all; }
+  .mono { font-family: Consolas, "Courier New", monospace; }
+  .warn { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 1px 6px; white-space: pre-line; }
+  .link { background: none; border: 0; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 0 4px; text-decoration: underline; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tbody tr[data-id], tbody tr[data-serial], tbody tr[data-dbrow] { cursor: pointer; }
+  tbody tr[data-id]:hover, tbody tr[data-dbrow]:hover { background: #f7f9fc; }
+  tr.editing td { background: #eaf2ff !important; }
+  .tablewrap { overflow-x: auto; }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .toolbar input[type=text] { flex: 1; min-width: 140px; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; max-width: 90vw; text-align: center; }
+  .toast.show { opacity: .92; }
+  .hidden { display: none !important; }
+  td, th, dd, .types { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 12px; }
+  #modal { z-index: 50; } /* 提示／輸入視窗永遠在其他視窗上面 */
+  .toast { z-index: 60; }
+  .dialog { background: #fff; border-radius: 14px; padding: 18px; width: 100%; max-width: 460px; box-shadow: 0 10px 40px rgba(0,0,0,.2); max-height: 92vh; overflow: auto; }
+  .dialog h2 { font-size: 17px; margin: 0 0 4px; }
+  .subnav { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; }
+  .subnav button { flex: none; }
+
+  /* Excel 樣式名單 */
+  .xl { border-collapse: collapse; font-size: 13px; background: #fff; width: max-content; min-width: 100%; }
+  .xl th, .xl td { border: 1px solid var(--grid); padding: 4px 6px; vertical-align: top; }
+  .xl thead th { background: var(--gridhead); color: #444; text-align: center; font-weight: 600; position: sticky; top: 0; z-index: 1; }
+  .xl thead tr.letters th { font-weight: 400; color: #777; font-size: 12px; }
+  .xl td.rn { background: var(--gridhead); color: #777; text-align: center; font-size: 12px; width: 30px; }
+  .xl td.sn { text-align: center; font-weight: 700; width: 44px; }
+  .xl td.err { background: #ffff00; color: #333; white-space: pre-line; }
+  .xl tbody tr:hover td:not(.rn) { background: var(--xlsel); }
+  .xl tbody tr:hover td.err { background: #f5f000; }
+  .xl tr.blank td.add { color: #b0b7c0; font-size: 12px; }
+  .xl .c-b { min-width: 110px; } .xl .c-c { min-width: 160px; max-width: 280px; word-break: break-all; }
+  .xl .c-d { min-width: 120px; max-width: 220px; } .xl .c-e { min-width: 110px; }
+  .xl .c-f { min-width: 160px; max-width: 260px; word-break: break-all; }
+  .xl { border-collapse: separate; border-spacing: 0; }
+  .xl th, .xl td { border: 0; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
+  /* 左右滑動時，列號與流水號固定在最前面 */
+  .xl td.rn, .xl thead th:nth-child(1) { position: sticky; left: 0; z-index: 2; width: 30px; min-width: 30px; max-width: 30px; }
+  .xl td.sn, .xl thead th:nth-child(2) { position: sticky; left: 30px; z-index: 2; width: 46px; min-width: 46px; max-width: 46px; }
+  .xl td.sn { background: #fff; box-shadow: 2px 0 3px rgba(0,0,0,.06); }
+  .xl thead th:nth-child(1), .xl thead th:nth-child(2) { z-index: 4; }
+  .xl tbody tr:hover td.sn { background: var(--xlsel); }
+  .xl tr.editing td.sn { background: #eaf2ff; }
+  .feet td.ck, .feet thead th:nth-child(1) { left: 0; width: 34px; min-width: 34px; max-width: 34px; }
+  .feet td.sn, .feet thead th:nth-child(2) { left: 34px; }
+  .feet td.ck { position: sticky; z-index: 2; background: #fff; }
+  .feet tr.sel td.ck, .feet tr.sel td.sn { background: #eef4ff; }
+  #recent td:first-child { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: 2px 0 3px rgba(0,0,0,.06); }
+  .xlwrap { overflow: auto; max-height: calc(100vh - 210px); border: 1px solid var(--grid); }
+
+  /* 試管 */
+  .tg { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
+  .tg.done { border-color: #9ed9ad; }
+  .tghead { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: #fff; font: inherit; padding: 10px 12px; cursor: pointer; text-align: left; color: var(--ink); }
+  .tg.done .tghead { background: var(--okbg); }
+  .tgname { font-weight: 700; flex: 1; }
+  .tgcnt { font-weight: 700; color: var(--accent); white-space: nowrap; }
+  .tgchk { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .tgbody { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
+  .types { font-size: 14px; margin: 6px 0; }
+  .types div { padding: 2px 0; }
+  .tchip { min-width: 52px; text-align: center; padding: 8px 12px; font-size: 15px; background: #fff; }
+  .tchip.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .tchip.part { background: #fff1d6; border-color: #e0a800; color: #7a5200; font-weight: 700; }
+  .tchip.skip { background: #eceff2; border-color: #cfd5dc; color: #8a939e; text-decoration: line-through; }
+  .tprog { background: var(--bg); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .tprogtxt { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  #tubeProg { font-size: 18px; }
+  #tubeLeft { font-size: 14px; font-weight: 700; color: var(--warn); }
+  #tubeLeft.done { color: var(--ok); }
+  .tbar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .tbar i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+  .skipnote { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .planlist { display: grid; gap: 6px; margin-top: 4px; max-height: 40vh; overflow: auto; }
+  .planbtn { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px 12px; font: inherit; cursor: pointer; display: flex; gap: 8px; color: var(--ink); }
+  .planbtn span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .planbtn small { color: var(--muted); white-space: nowrap; }
+  .planbtn.sel { border-color: var(--accent); background: #eaf2ff; font-weight: 700; }
+
+  select { font: inherit; font-size: 15px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+  .itemerr { margin-top: 6px; border: 1px solid #f3b4b4; background: #fdecec; color: var(--err); border-radius: 8px; padding: 6px 10px; font-size: 14px; white-space: pre-line; font-weight: 600; }
+  input.bad { border-color: var(--err); outline-color: var(--err); background: #fff7f7; }
+  .dbt { table-layout: fixed; width: 100%; }
+  .dbt td, .dbt th { overflow-wrap: anywhere; word-break: break-word; padding: 6px 6px; }
+  .dbt .sub { display: block; color: var(--muted); font-size: 12.5px; margin-top: 1px; }
+  .dbt .mono { font-size: 13px; }
+  tr.sect td { background: var(--gridhead); font-weight: 700; cursor: default; }
+  /* 費用批次修改 */
+  .feecats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; background: var(--bg); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 14px; }
+  .feecats div { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; }
+  .feecats .zero { color: var(--muted); }
+  .feecats .tot { font-weight: 700; }
+  .bulk { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--bg); border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 14px; }
+  .bulk .grp { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .bulk input { width: 160px; padding: 6px 10px; font-size: 16px; }
+  .bulk input[type=number] { width: 100px; }
+  .feet td { vertical-align: middle; }
+  .feet input[type=text], .feet input[type=number], .feet select { padding: 4px 6px; font-size: 16px; border-radius: 4px; width: 100%; }
+  .feet td.amt { width: 96px; } .feet td.sub { width: 140px; } .feet td.ft { width: 100px; }
+  .feet td.chg input, .feet td.chg select { background: #e3f6e8; border-color: #8fd19e; }
+  .feet tr.sel td:not(.rn) { background: #eef4ff; }
+  .feet td.ck { width: 34px; text-align: center; }
+  .feet input[type=checkbox], #feeChkAll { width: 20px; height: 20px; }
+  @media (max-width: 720px) {
+    .bar h1 { display: none; }
+    #planBtn { margin-left: 0; flex: 1; max-width: none; text-align: left; }
+    .bar { padding: 5px 8px; }
+    .pill { padding: 3px 10px; font-size: 13px; }
+    nav { padding: 0; }
+    nav button { font-size: 13px; padding: 6px 0 5px; }
+    nav .cnt { display: none; }
+    nav .badge { margin-left: 1px; padding: 0 3px; font-size: 10px; line-height: 14px; vertical-align: 1px; }
+    main { padding: 8px 8px 24px; }
+    .card { padding: 12px; border-radius: 10px; margin-bottom: 8px; }
+    .hide-m { display: none; }
+    .xlwrap { max-height: calc(100vh - 190px); }
+    .toast { bottom: 24px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <span class="dot" id="dot" title="連線狀態"></span>
+    <h1>巡檢醫令代碼轉換器</h1>
+    <button class="pill" id="planBtn" title="切換方案">方案：未選擇</button>
+    <button class="pill" id="staffBtn" title="輸入人員">未設定</button>
+  </div>
+  <nav>
+    <button data-tab="input" class="active">輸入</button>
+    <button data-tab="list">名單<span id="count"></span></button>
+    <button data-tab="fee">費用<span id="feeDot"></span></button>
+    <button data-tab="tube">試管</button>
+    <button data-tab="db">資料庫</button>
+    <button data-tab="set">設定</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 輸入 -->
+  <section id="tab-input">
+    <div class="card">
+      <div class="formhead"><h2 id="formTitle">新增一筆</h2><span class="muted" id="serialHint"></span></div>
+      <div class="inrow">
+        <div class="w-serial">
+          <label class="f" for="fSerial">流水號</label>
+          <input type="number" id="fSerial" inputmode="numeric" min="1" enterkeyhint="next">
+        </div>
+        <div class="grow">
+          <label class="f" for="fItems">項目（空白、逗號、＋ 分隔）</label>
+          <input type="text" id="fItems" autocomplete="off" enterkeyhint="done" placeholder="例：全 女癌 A1C">
+        </div>
+        <button class="btn primary" id="saveBtn" style="flex:none;padding:8px 14px">儲存</button>
+      </div>
+      <div class="itemerr hidden" id="itemErr" role="alert"></div>
+      <div class="chips" id="suggest"></div>
+      <dl class="preview">
+        <dt>醫令代碼</dt><dd class="mono" id="pCodes">—</dd>
+        <dt>金額</dt><dd id="pAmount">—</dd>
+        <dt class="pFeeRow hidden">費用</dt><dd class="pFeeRow hidden" id="pFee"></dd>
+        <dt class="pErrRow hidden">提醒</dt><dd class="pErrRow hidden"><span class="warn" id="pErr"></span></dd>
+      </dl>
+      <div class="actions hidden" id="editActions">
+        <button class="btn" id="cancelBtn">取消</button>
+        <button class="btn danger" id="deleteBtn">刪除這筆</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0;font-size:13px">費用種類、補助和金額請到「費用」分頁填寫。</p>
+    </div>
+    <div class="card">
+      <h2>最近輸入</h2>
+      <div class="tablewrap"><table><tbody id="recent"></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- 名單 -->
+  <section id="tab-list" class="hidden">
+    <div class="card">
+      <div class="toolbar">
+        <input type="text" id="search" placeholder="搜尋流水號、項目、醫令…">
+        <label class="muted"><input type="checkbox" id="onlyErr"> 只看有問題的</label>
+        <button class="btn primary small" id="exportBtn">匯出 Excel</button>
+      </div>
+      <p id="dlFallback" class="muted hidden">如果沒有自動開始下載，請<a id="dlLink" href="#" download>點這裡下載</a>。</p>
+      <div class="xlwrap">
+        <table class="xl">
+          <thead>
+            <tr class="letters"><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr>
+            <tr><th>2</th><th>流水號</th><th>輸入項目</th><th>醫令代碼</th><th>錯誤訊息</th><th>費用</th><th>費用醫令</th></tr>
+          </thead>
+          <tbody id="listBody"></tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin-bottom:0">和匯出的 Excel 相同：從第一個輸入的流水號開始排列，中間空白的流水號也保留。點有資料的列可以修改（改完會回到這裡），點空白列用該流水號新增。要複製格子裡的文字，長按選取即可。</p>
+    </div>
+  </section>
+
+  <!-- 費用批次修改 -->
+  <section id="tab-fee" class="hidden">
+    <div class="card">
+      <div class="toolbar">
+        <input type="text" id="feeSearch" placeholder="流水號（5、1-10、3,7）或項目／費用種類">
+        <button class="btn small" id="feeSelAll" type="button">全選</button>
+        <button class="btn small" id="feeSelNone" type="button">取消全選</button>
+      </div>
+      <p id="feeTotals" style="margin:0 0 6px;font-size:14px"></p>
+      <div class="feecats" id="feeCats"></div>
+      <div class="bulk">
+        <span>對勾選的 <b id="selN">0</b> 筆：</span>
+        <span class="grp"><select id="bulkFee"><option value="">費用種類</option></select><button class="btn small" id="bulkFeeBtn" type="button">套用</button></span>
+        <span class="grp"><input type="text" id="bulkSub" placeholder="補助，例：公卡3000"><button class="btn small" id="bulkSubBtn" type="button">套用</button><button class="btn small" id="bulkSubClear" type="button">清空</button></span>
+      </div>
+      <div class="xlwrap">
+        <table class="xl feet">
+          <thead><tr><th><input type="checkbox" id="feeChkAll" aria-label="全選目前列表"></th><th>流水號</th><th>輸入項目</th><th>金額</th><th>補助/公費</th><th>費用種類</th><th>費用</th><th>提醒</th></tr></thead>
+          <tbody id="feeBody"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="feeSaveBtn" disabled>儲存變更</button>
+        <button class="btn" id="feeUndoBtn" disabled>放棄變更</button>
+      </div>
+      <p class="muted" style="margin-bottom:0">可直接在表格改金額、補助、費用種類，或勾選多筆後一次套用。改過的格子標綠色，按「儲存變更」才會存檔。金額留空 = 自動計算。</p>
+    </div>
+  </section>
+
+  <!-- 試管核對 -->
+  <section id="tab-tube" class="hidden">
+    <div class="card">
+      <div id="tubeProgBox" class="tprog hidden">
+        <div class="tprogtxt"><b id="tubeProg"></b><span id="tubeLeft"></span></div>
+        <div class="tbar"><i id="tubeBar"></i></div>
+      </div>
+      <div class="toolbar" style="margin-bottom:8px">
+        <label class="muted"><input type="checkbox" id="tubeUnchecked"> 只看未核對</label>
+        <label class="muted"><input type="checkbox" id="tubeSkipMode"> 劃掉模式（已有黃管）</label>
+        <button class="btn small" id="tubeAllBtn">全部展開</button>
+      </div>
+      <div id="tubeList"></div>
+      <p class="muted" style="margin-bottom:0">點顏色可看數量和試管種類；點流水號一次代表找到一支：要兩支以上的會先變橘色（例如 1/2），找齊才變綠色；找齊後再點一次歸零。同方案的人會同步看到。顏色含「多黃」的都算在「多黃」（無黃管方案多黃除外）；同一人的血清黃（無黃管方案多黃）和小兒免疫各併成一支，其他試管不併管。<br>拉完今日報到名單後，勾「劃掉模式」再點流水號，就能把本來已有黃管、不用多抽的人劃掉（不算進支數，匯出 Excel 也會列出）；再點一次取消。</p>
+    </div>
+  </section>
+
+  <!-- 資料庫 -->
+  <section id="tab-db" class="hidden">
+    <div class="card">
+      <div class="subnav" id="dbNav">
+        <button class="chip sel" data-db="items">單項醫令</button>
+        <button class="chip" data-db="packages">套組</button>
+        <button class="chip" data-db="fees">費用種類</button>
+        <button class="chip" data-db="tubeTypes">試管種類</button>
+      </div>
+      <div class="toolbar hidden" id="planBar">
+        <select id="planSel" style="flex:1;min-width:140px" aria-label="檢視方案"></select>
+        <button class="btn small" id="planNewBtn" type="button">＋ 方案</button>
+        <button class="btn small" id="planCopyBtn" type="button">複製</button>
+        <button class="btn small" id="planRenameBtn" type="button">改名</button>
+        <button class="btn small danger" id="planDelBtn" type="button">刪除方案</button>
+      </div>
+      <div class="toolbar">
+        <input type="text" id="dbSearch" placeholder="搜尋名稱、簡稱、代碼…">
+        <button class="btn primary small" id="dbAddBtn">＋ 新增</button>
+      </div>
+      <div style="max-height:calc(100vh - 230px);overflow-y:auto;overflow-x:hidden">
+        <table class="dbt"><colgroup id="dbCols"></colgroup><thead id="dbHead"></thead><tbody id="dbBody"></tbody></table>
+      </div>
+      <p class="muted" id="dbNote" style="margin-bottom:0"></p>
+    </div>
+  </section>
+
+  <!-- 設定 -->
+  <section id="tab-set" class="hidden">
+    <div class="card">
+      <h2>方案</h2>
+      <p style="margin:0 0 10px">目前方案：<b id="setPlanName"></b> <span class="muted" id="setPlanCount"></span></p>
+      <div class="toolbar hidden" id="dayBox"><span class="muted">管理者查看場次</span><select id="daySel"></select></div>
+      <div class="actions" style="margin-top:0">
+        <button class="btn" id="switchPlanBtn">更換或建立場次</button>
+        <button class="btn" id="todayPassBtn">設定今日場次密碼</button>
+        <button class="btn" id="renamePlanBtn">更改方案名稱</button>
+        <button class="btn danger" id="newSessionBtn">清空這一場的名單</button>
+      </div>
+      <p class="muted" style="margin-bottom:0">每個方案有自己的套組和自己的名單。沿用現有方案開今天的場次時，按「設定今日場次密碼」換一組新密碼，再告訴今天同一場的人；舊密碼就不能再進入。清空只影響目前方案，清空前會自動備份。</p>
+    </div>
+    <div class="card hidden" id="planListCard">
+      <h2 id="planListTitle">所有方案管理</h2>
+      <div id="planList"></div>
+      <p class="muted" style="margin-bottom:0" id="planListNote">刪除方案會連同它的套組一起刪除，名單會先備份再清空。方案的套組在「資料庫 → 套組」修改。</p>
+    </div>
+    <div class="card">
+      <h2>管理者</h2>
+      <p class="muted" style="margin-top:0" id="adminNote"></p>
+      <div class="actions" style="margin-top:0" id="adminActions"></div>
+    </div>
+    <div class="card">
+      <h2>名單列數</h2>
+      <p class="muted" style="margin-top:0">名單畫面和匯出的 Excel 從第一個輸入的流水號開始，至少列出幾列。資料超過時會自動延長。</p>
+      <div class="toolbar" style="margin-bottom:0">
+        <input type="number" id="minRows" min="0" max="2000" style="max-width:120px">
+        <span class="muted">列</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>關於預覽版</h2>
+      <p class="muted" style="margin:0 0 10px" id="demoNote">預覽版：資料只存在這台裝置的瀏覽器。</p>
+      <button class="btn small" id="reloadRefBtn">重新載入資料庫</button>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+<datalist id="dl_colors"></datalist>
+<datalist id="dl_tubeTypes"></datalist>
+
+<!-- 一般對話框 -->
+<div class="modal hidden" id="modal">
+  <div class="dialog">
+    <p id="mMsg" style="white-space:pre-line;margin:0 0 12px"></p>
+    <input type="text" id="mInput" class="hidden">
+    <div class="actions" style="justify-content:flex-end">
+      <button class="btn" id="mCancel">取消</button>
+      <button class="btn primary" id="mOk">確定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 開始：輸入人員 + 方案 -->
+<div class="modal hidden" id="startModal">
+  <div class="dialog">
+    <div id="sStep1">
+      <h2 id="sTitle">進入今日場次</h2>
+      <label class="f" for="sStaff">輸入人員</label>
+      <input type="text" id="sStaff" placeholder="您的名字" autocomplete="off">
+      <label class="f" for="sPass">今日場次密碼</label>
+      <input type="password" id="sPass" autocomplete="off" placeholder="同一場的人輸入同一組密碼">
+      <p class="muted" style="margin:4px 0 0;font-size:13px">今天第一個輸入這組密碼的人會建立這一場；之後輸入同一組密碼的人會進到同一場。</p>
+      <div class="actions">
+        <button class="btn primary" id="sOk">進入</button>
+        <button class="btn hidden" id="sCancel">取消</button>
+      </div>
+      <div class="hidden" id="sOpenBox">
+        <label class="f">或選擇不需要密碼的方案</label>
+        <div class="planlist" id="sOpen"></div>
+      </div>
+      <div class="hidden" id="sAdminBox">
+        <label class="f">管理者：選擇任一場次</label>
+        <div class="planlist" id="sPlans"></div>
+      </div>
+      <p style="margin:8px 0 0;text-align:right"><button class="link" type="button" id="sAdmin">管理者登入</button></p>
+    </div>
+    <div id="sStep2" class="hidden">
+      <h2>建立今日場次</h2>
+      <p class="muted" style="margin:0 0 4px">今天還沒有人用這組密碼。你是第一位，請設定這一場：</p>
+      <label class="f">要不要使用過往方案？</label>
+      <label class="planbtn" style="align-items:center"><input type="radio" name="sSrc" value="old" checked> <span>使用過往方案</span></label>
+      <select id="sNewSrc" style="width:100%;margin:4px 0 2px"></select>
+      <p class="muted" style="margin:0 0 6px;font-size:13px">沿用它的套組；名單從空白開始（以前的名單只保存在後台，管理者看得到）。</p>
+      <label class="planbtn" style="align-items:center"><input type="radio" name="sSrc" value="new"> <span>不用，建立新方案（空白套組）</span></label>
+      <label class="f" for="sNewPlan">場次名稱</label>
+      <input type="text" id="sNewPlan" autocomplete="off">
+      <div class="actions">
+        <button class="btn primary" id="sAddPlan">建立並進入</button>
+        <button class="btn" id="sBack">返回（密碼打錯了）</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 單項／費用／試管種類 編輯 -->
+<div class="modal hidden" id="recModal">
+  <div class="dialog">
+    <h2 id="recTitle">新增</h2>
+    <div id="recFields"></div>
+    <dl class="preview hidden" id="recInfoBox"><dt>提醒</dt><dd><span class="warn" id="recInfo"></span></dd></dl>
+    <div class="actions">
+      <button class="btn primary" id="recSaveBtn">儲存</button>
+      <button class="btn" id="recCancelBtn">取消</button>
+      <button class="btn danger hidden" id="recDelBtn">刪除</button>
+    </div>
+  </div>
+</div>
+
+<!-- 套組編輯 -->
+<div class="modal hidden" id="pkgModal">
+  <div class="dialog">
+    <h2 id="pkgTitle">新增套組</h2>
+    <label class="f" for="pScope">放在</label>
+    <select id="pScope" style="width:100%"></select>
+    <label class="f" for="pName">套組名稱</label>
+    <input type="text" id="pName" placeholder="例如：肝膽腎">
+    <label class="f" for="pAlias">簡稱（輸入時用的關鍵字，多個用逗號分隔）</label>
+    <input type="text" id="pAlias" placeholder="例如：肝膽腎,肝腎">
+    <label class="f" for="pContent">醫令內容（單項或其他套組的簡稱，用逗號分隔）</label>
+    <input type="text" id="pContent" autocomplete="off" placeholder="例如：肝,膽,腎">
+    <div class="chips" id="pSuggest"></div>
+    <label class="f" for="pPrice">費用 <button class="link" id="pSumBtn" type="button"></button></label>
+    <input type="number" id="pPrice" inputmode="numeric">
+    <dl class="preview">
+      <dt>轉換結果</dt><dd class="mono" id="pkPreview">—</dd>
+      <dt class="pkErrRow hidden">提醒</dt><dd class="pkErrRow hidden"><span class="warn" id="pkErr"></span></dd>
+    </dl>
+    <div class="actions">
+      <button class="btn primary" id="pkgSaveBtn">儲存套組</button>
+      <button class="btn" id="pkgCancelBtn">取消</button>
+      <button class="btn danger hidden" id="pkgDelBtn">刪除</button>
+    </div>
+  </div>
+</div>
+
+<script>window.GAS_URL = "https://script.google.com/macros/s/AKfycbymu9xFF9sQlny5u2Y5M6Arx05XCKa0rHoiuMSMNwoPcnl3S29VdZSCRLUATh1fWIro/exec";</script>
+<script>
+{
+/* =====================================================================
+ * 醫令轉換引擎（由原 Excel VBA 移植）
+ * ===================================================================== */
+const Engine = (() => {
+  const SEPS = ["，", "、", ";", "；", "|", "/", "\\", "＋", "+"];
+  function normalizeInput(txt) {
+    txt = txt == null ? "" : String(txt);
+    for (const s of SEPS) txt = txt.split(s).join(",");
+    txt = txt.replace(/　/g, " ").replace(/\s+/g, ",").replace(/,+/g, ",");
+    return txt.replace(/^,+|,+$/g, "");
+  }
+  function toHalf(txt) {
+    let out = "";
+    for (const ch of txt) {
+      const c = ch.codePointAt(0);
+      if (c === 12288) out += " ";
+      else if (c >= 65281 && c <= 65374) out += String.fromCharCode(c - 65248);
+      else out += ch;
+    }
+    return out;
+  }
+  function nt(txt) {
+    txt = txt == null ? "" : String(txt);
+    txt = txt.trim().replace(/　/g, " ").replace(/ {2,}/g, " ");
+    return toHalf(txt).toUpperCase().trim();
+  }
+  const splitList = t => normalizeInput(t).split(",").map(s => s.trim()).filter(Boolean);
+  function dedupe(codes) {
+    const seen = [];
+    for (let c of String(codes).split(",")) { c = c.trim(); if (c && !seen.includes(c)) seen.push(c); }
+    return seen.join(",");
+  }
+  const fmt = n => String(Math.round(Number(n) * 1e6) / 1e6);
+  function toPrice(v) {
+    if (v == null) return null;
+    const s = String(v).replace(/,/g, "").trim();
+    if (s === "") return null;
+    const n = Number(s);
+    return isNaN(n) ? null : n;
+  }
+
+  /** 實際使用的套組 = 方案的套組（優先）+ 共用套組 */
+  function effectivePackages(ref, planId) {
+    const plan = (ref.plans || []).find(p => p.id === planId);
+    return (plan ? plan.packages || [] : []).concat(ref.packages || []);
+  }
+  function create(ref, planId) {
+    const items = ref.items || [], packages = effectivePackages(ref, planId), fees = ref.fees || [];
+    function find(rows, kw) {
+      const key = nt(kw);
+      if (!key) return null;
+      for (const r of rows) {
+        for (const a of normalizeInput(r.alias).split(",")) if (a && nt(a) === key) return r;
+        if (nt(r.name) === key) return r;
+      }
+      return null;
+    }
+    const findItemAny = kw => find(items, kw);
+    const findItem = kw => { const r = find(items, kw); return r && String(r.code || "").trim() ? r : null; };
+    const findPackage = kw => { const r = find(packages, kw); return r && String(r.content || "").trim() ? r : null; };
+
+    function resolveOrder(kw, path, errors) {
+      const cur = nt(kw);
+      if (!cur) return "";
+      const it = findItem(cur);
+      if (it) return String(it.code).trim();
+      const pkg = findPackage(cur);
+      if (!pkg) return "";
+      if (path.includes(cur)) { errors.push("套組發生循環：" + path.concat(cur).join(" → ")); return ""; }
+      const np = path.concat(cur), result = [];
+      for (const sub of splitList(pkg.content)) {
+        const code = resolveOrder(sub, np, errors);
+        if (!code) { errors.push(`套組【${cur}】內查無醫令：${sub}`); return ""; }
+        result.push(code);
+      }
+      return dedupe(result.join(","));
+    }
+    function getPrice(kw) {
+      let r = findItemAny(kw);
+      if (r) return toPrice(r.price);
+      r = find(packages, kw);
+      if (r) return toPrice(r.price);
+      return null;
+    }
+    /** 一個關鍵字（單項或套組）展開後，需要試管的單項 */
+    function tubeLeaves(kw, path, out) {
+      const cur = nt(kw);
+      if (!cur) return;
+      const it = findItemAny(cur);
+      if (it) { if (String(it.tube || "").trim()) out.push(it); return; }
+      const pkg = findPackage(cur);
+      if (!pkg || path.includes(cur)) return;
+      for (const sub of splitList(pkg.content)) tubeLeaves(sub, path.concat(cur), out);
+    }
+    /** 試管分組：顏色含「多黃」的都歸到「多黃」（無黃管方案多黃除外） */
+    const MERGE_COLOR = "無黃管方案多黃", MERGE_TYPE = "血清黃";
+    const tubeGroup = c => { c = String(c || "").trim(); return nt(c) !== nt(MERGE_COLOR) && c.includes("多黃") ? "多黃" : c; };
+    /** 一筆輸入的試管：Map(顏色key → {color, n, types: Map(種類 → 支數)})
+     *  同一個人同一個單項只算一次；無黃管方案多黃裡的「血清黃」併成一支；其他都不併管，有幾支算幾支 */
+    function tubesForInput(text) {
+      const leaves = [];
+      for (const kw of splitList(text)) tubeLeaves(kw, [], leaves);
+      const seen = new Set(), colors = new Map();
+      const merged = new Set();
+      for (const it of leaves) {
+        if (seen.has(it)) continue;
+        seen.add(it);
+        const color = tubeGroup(it.tube), ck = nt(color);
+        let type = String(it.tube_type || "").trim();
+        // 無黃管方案多黃：血清黃（或還沒設定種類的）同一人併成一支血清黃；設成其他種類（例如病毒黃）的照算
+        if (ck === nt(MERGE_COLOR) && !type) type = MERGE_TYPE;
+        // 可併管：無黃管方案多黃的血清黃、任何顏色的小兒免疫，同一人併成一支
+        if ((ck === nt(MERGE_COLOR) && type === MERGE_TYPE) || type === "小兒免疫") {
+          const mk = ck + "|" + type;
+          if (merged.has(mk)) continue;
+          merged.add(mk);
+        }
+        if (!colors.has(ck)) colors.set(ck, { color, n: 0, types: new Map() });
+        const g = colors.get(ck);
+        g.n++;
+        g.types.set(type, (g.types.get(type) || 0) + 1);
+      }
+      return colors;
+    }
+    function convertItems(text) {
+      const codes = [], missing = [], priceErr = [], pkgErr = [];
+      let total = 0;
+      for (const kw of splitList(text)) {
+        const errs = [];
+        const code = resolveOrder(kw, [], errs);
+        pkgErr.push(...errs);
+        if (!code) { missing.push(kw); continue; }
+        codes.push(code);
+        const p = getPrice(kw);
+        if (p === null) priceErr.push(`【${kw}】找不到費用`); else total += p;
+      }
+      const msgs = [];
+      if (missing.length) msgs.push("查無醫令：" + missing.join("、"));
+      msgs.push(...priceErr);
+      for (const e of pkgErr) if (!msgs.includes(e)) msgs.push(e);
+      return { codes: dedupe(codes.join(",")), error: msgs.join("\n"), amount: total, missing, pkgErr };
+    }
+    function feeCode(type) {
+      const key = nt(type);
+      if (!key) return "";
+      for (const f of fees) {
+        for (const a of normalizeInput(f.name).split(",").concat(normalizeInput(f.alias).split(",")))
+          if (a && nt(a) === key) return String(f.code || "").trim();
+      }
+      return "";
+    }
+    const feeByCode = code => fees.find(f => nt(f.code) === nt(code)) || null;
+    const catOf = f => String(f.category || f.name || "").trim();
+    function parseFeeText(txt) {
+      txt = toHalf(txt).trim();
+      const m = txt.search(/\d/);
+      if (m < 0) return null;
+      const name = txt.slice(0, m).trim();
+      const num = txt.slice(m).replace(/ /g, "").match(/^[\d.]+/);
+      const amount = num ? parseFloat(num[0]) || 0 : 0;
+      if (!name || amount <= 0) return null;
+      return [name, amount];
+    }
+    function feeOrder(type, amount, subsidy) {
+      type = String(type || "").trim(); subsidy = String(subsidy || "").trim(); amount = Number(amount || 0);
+      if (type && amount === 0 && !subsidy) return ["", `費用種類【${type}】已有輸入，但金額空白`];
+      if (!type && amount > 0 && !subsidy) return ["", "已有金額，但未輸入費用種類"];
+      if (!(amount > 0 || subsidy)) return ["", ""];
+      const result = []; let selfSub = 0, hasSelf = false;
+      for (const part of splitList(subsidy)) {
+        const p = parseFeeText(part);
+        if (!p) continue;
+        const [name, amt] = p;
+        const code = feeCode(name);
+        if (!code) return ["", `補助項目【${name}】查無醫令。`];
+        if (nt(name).includes("自")) { hasSelf = true; selfSub += amt; }
+        result.push(code + "*" + fmt(amt));
+      }
+      if (hasSelf && amount <= 0) return ["", "目前沒有自費金額，無法使用自費補助。"];
+      if (selfSub > amount) return ["", `補助 ${fmt(selfSub)} 元超過自費 ${fmt(amount)} 元。`];
+      if (amount - selfSub > 0) {
+        const code = feeCode(type);
+        if (!code) return ["", `費用種類【${type}】查無醫令。`];
+        result.push(code + "*" + fmt(amount - selfSub));
+      }
+      return [result.join(","), ""];
+    }
+    /** 費用醫令 → 「公卡2000、自卡3500」 */
+    function feeLabel(order) {
+      return String(order || "").split(",").map(s => s.trim()).filter(Boolean).map(p => {
+        const i = p.indexOf("*");
+        if (i < 0) return p;
+        const f = feeByCode(p.slice(0, i));
+        return (f ? f.name : p.slice(0, i)) + p.slice(i + 1);
+      }).join("、");
+    }
+    function computeRow(itemsText, subsidy, type, override) {
+      const conv = convertItems(itemsText);
+      const amount = override === null || override === undefined || override === "" ? conv.amount : Number(override);
+      const [fee, feeErr] = feeOrder(type, amount, subsidy);
+      return { codes: conv.codes, error: conv.error, amount, auto_amount: conv.amount, fee_order: fee, fee_error: feeErr, fee_label: feeLabel(fee) };
+    }
+    function summary(rows) {
+      const cats = [];
+      for (const f of fees) { const c = catOf(f); if (c && !cats.includes(c)) cats.push(c); }
+      const sums = Object.fromEntries(cats.map(c => [c, 0]));
+      let total = 0;
+      const tubes = new Map();
+      for (const r of rows) {
+        for (const part of String(r.fee_order || "").split(",")) {
+          if (!part.includes("*")) continue;
+          const i = part.indexOf("*");
+          const a = parseFloat(part.slice(i + 1)) || 0;
+          const f = feeByCode(part.slice(0, i).trim());
+          const c = f ? catOf(f) : "";
+          if (c in sums) sums[c] += a;
+          total += a;
+        }
+        for (const [ck, g] of tubesForInput(r.items)) {
+          if (!tubes.has(ck)) tubes.set(ck, { key: ck, color: g.color, total: 0, serials: [], types: new Map() });
+          const T = tubes.get(ck);
+          T.serials.push({ serial: r.serial, n: g.n });
+          T.total += g.n;
+          for (const [type, c] of g.types) {
+            if (!T.types.has(type)) T.types.set(type, { type, count: 0, serials: [] });
+            const Y = T.types.get(type);
+            Y.count += c; Y.serials.push(String(r.serial) + (c > 1 ? `(${c})` : ""));
+          }
+        }
+      }
+      return {
+        fees: cats.map(c => ({ name: c, amount: sums[c] })).concat([{ name: "總額", amount: total }]),
+        tubes: [...tubes.values()].map(T => ({
+          key: T.key, color: T.color, total: T.total, serials: T.serials,
+          serialsText: T.serials.map(s => s.serial + (s.n > 1 ? `(${s.n})` : "")).join("、"),
+          types: [...T.types.values()],
+        })),
+      };
+    }
+    function keywords() {
+      const out = [];
+      for (const [type, rows] of [["項目", items], ["套組", packages]]) for (const r of rows) {
+        let alias = splitList(r.alias);
+        if (!alias.length && r.name) alias = [String(r.name).trim()];
+        out.push({ type, name: String(r.name || "").trim(), alias, price: toPrice(r.price) });
+      }
+      return out;
+    }
+    function checkPackage(pkg) {
+      const errs = [], warns = [];
+      const ownKeys = splitList(pkg.alias).concat(pkg.name ? [pkg.name] : []).map(nt);
+      for (const k of ownKeys) {
+        const it = findItemAny(k);
+        if (it) warns.push(`「${k}」同時是單項「${it.name}」的簡稱，輸入時會先對應到單項，不會用到這個套組。`);
+      }
+      const codes = [];
+      let sum = 0, sumOk = true;
+      for (const sub of splitList(pkg.content)) {
+        if (ownKeys.includes(nt(sub))) { errs.push(`內容不能包含套組自己：${sub}`); continue; }
+        const e = [];
+        const c = resolveOrder(sub, ownKeys.slice(0, 1), e);
+        if (!c) { errs.push(...(e.length ? e : [`查無醫令：${sub}`])); continue; }
+        codes.push(c);
+        const p = getPrice(sub);
+        if (p === null) sumOk = false; else sum += p;
+      }
+      return { codes: dedupe(codes.join(",")), errs, warns, sum: sumOk ? sum : null };
+    }
+    return { computeRow, feeOrder, feeLabel, summary, keywords, fees, packages, convertItems, checkPackage };
+  }
+  return { create, effectivePackages, normalizeInput, nt, splitList, toPrice };
+})();
+
+/* =====================================================================
+ * Excel (.xlsx) 產生器 — 不需任何外部程式庫
+ * ===================================================================== */
+const Xlsx = (() => {
+  const enc = new TextEncoder();
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zip(files) {
+    const parts = [], central = [];
+    let offset = 0;
+    const d = new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const [name, text] of files) {
+      const nb = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true);
+      h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), nb, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+      c.setUint16(10, 0, true); c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, crc, true);
+      c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true);
+      c.setUint32(42, offset, true);
+      central.push(new Uint8Array(c.buffer), nb);
+      offset += 30 + nb.length + data.length;
+    }
+    const cdSize = central.reduce((s, p) => s + p.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+  const x = s => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\x22/g, "&quot;");
+  const colName = i => { let s = ""; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const NS = 'xmlns="http:\/\/schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  function sheetXml(rows, widths) {
+    let out = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ${NS}>`;
+    if (widths) out += "<cols>" + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("") + "</cols>";
+    out += "<sheetData>";
+    rows.forEach((row, ri) => {
+      if (!row) return;
+      out += `<row r="${ri + 1}">`;
+      row.forEach((cell, ci) => {
+        if (cell == null) return;
+        const c = typeof cell === "object" ? cell : { v: cell };
+        if (c.v === null || c.v === undefined || c.v === "") { if (c.s) out += `<c r="${colName(ci)}${ri + 1}" s="${c.s}"/>`; return; }
+        const ref = colName(ci) + (ri + 1), s = c.s ? ` s="${c.s}"` : "";
+        if (typeof c.v === "number") out += `<c r="${ref}"${s}><v>${c.v}</v></c>`;
+        else out += `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${x(c.v)}</t></is></c>`;
+      });
+      out += "</row>";
+    });
+    return out + "</sheetData></worksheet>";
+  }
+  function build(sheets) {
+    const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet ${NS}><fonts count="2"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font><font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    const R = "http:\/\/schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const files = [
+      ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http:\/\/schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+        sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("") +
+        `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+      ["_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http:\/\/schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ${NS} xmlns:r="${R}"><sheets>` +
+        sheets.map((s, i) => `<sheet name="${x(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("") + `</sheets></workbook>`],
+      ["xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http:\/\/schemas.openxmlformats.org/package/2006/relationships">` +
+        sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("") +
+        `<Relationship Id="rId${sheets.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+      ["xl/styles.xml", styles],
+      ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(s.rows, s.widths)]),
+    ];
+    return zip(files);
+  }
+  return { build };
+})();
+
+/* =====================================================================
+ * 後端：Claude 共用資料庫／本機示範（同一套 API）
+ * ===================================================================== */
+const SEED_REF = window.DEMO_REFERENCE || { items: [], packages: [], fees: [] };
+const SEED_TUBE_TYPES = [
+  { name: "血清黃", color: "黃" }, { name: "病毒黃", color: "黃" }, { name: "外送黃", color: "黃" }, { name: "手工黃", color: "黃" }, { name: "小兒免疫", color: "" },
+  { name: "TDM綠", color: "綠" }, { name: "血清綠", color: "綠" }, { name: "血庫紫", color: "紫" }, { name: "特殊生化紫", color: "紫" },
+];
+const DEFAULT_PLAN = "default", DEFAULT_PLAN_NAME = "預設方案";
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const hash = s => { let h1 = 5381, h2 = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = (h1 * 33) ^ c; h2 = (h2 * 31) ^ c; } return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36); };
+const planOfRow = r => r.plan || DEFAULT_PLAN;
+/** 整理資料庫：方案一定有 id（舊資料用名稱換算，預設方案 = default），至少有一個方案，試管種類有預設值 */
+function normRef(ref) {
+  ref = Object.assign({ items: [], packages: [], fees: [] }, ref || {});
+  ref.plans = (Array.isArray(ref.plans) ? ref.plans : []).filter(p => p && p.name).map(p => ({
+    id: p.id || (p.name === DEFAULT_PLAN_NAME ? DEFAULT_PLAN : "p" + hash(String(p.name))), name: String(p.name), packages: p.packages || [],
+    passHash: p.passHash || "", passDay: p.passDay || "", sid: p.sid || "", sessions: Array.isArray(p.sessions) ? p.sessions : [],
+    created: p.created || 0, by: p.by || "" }));
+  if (!ref.plans.length) ref.plans.push({ id: DEFAULT_PLAN, name: DEFAULT_PLAN_NAME, packages: [] });
+  if (!Array.isArray(ref.tubeTypes)) ref.tubeTypes = SEED_TUBE_TYPES;
+  // 舊的「血清病毒黃」拆成「血清黃」「病毒黃」
+  const old = ref.tubeTypes.findIndex(t => t.name === "血清病毒黃");
+  if (old >= 0) {
+    const add = [{ name: "血清黃", color: "黃" }, { name: "病毒黃", color: "黃" }].filter(t => !ref.tubeTypes.some(x => x.name === t.name));
+    ref.tubeTypes = ref.tubeTypes.slice(0, old).concat(add, ref.tubeTypes.slice(old + 1));
+  }
+  delete ref.activePlan;
+  return ref;
+}
+
+function applySave(rows, d) {
+  let serial = d.serial === "" || d.serial == null ? null : Number(d.serial);
+  if (serial !== null && (!(serial > 0) || Math.floor(serial) !== serial)) throw new Error("流水號必須是正整數");
+  if (serial !== null && rows.some(r => Number(r.serial) === serial && r.id !== d.id)) throw new Error(`流水號 ${serial} 已經有資料了`);
+  const old = rows.find(r => r.id === d.id);
+  if (serial === null) serial = old ? Number(old.serial) : Math.max(0, ...rows.map(r => Number(r.serial) || 0)) + 1;
+  return { id: old ? old.id : "r" + uid(), plan: d.plan, serial,
+    items: d.items || "", subsidy: d.subsidy || "", fee_type: d.fee_type || "",
+    amount_override: d.amount_override === "" || d.amount_override == null ? null : Number(d.amount_override),
+    staff: d.staff || "", updated: Date.now(), created: old ? (old.created || 0) : Date.now() };
+}
+/** 多人同時存檔時，同一場可能出現同一個流水號：先存的（created 較早）保留，較晚的那筆往後找空號。
+ *  每次等一下（讓別人的存檔也到達）再檢查，直到連續兩次都沒有撞號 */
+async function fixSerialClash(sessRows, put, plan, sid, wide, row, explicit) {
+  const from = row.serial, sleep = ms => new Promise(r => setTimeout(r, ms));
+  let calm = 0;
+  for (let i = 0; i < 12 && calm < 2; i++) {
+    await sleep(250 + Math.random() * 350);
+    const rows = await sessRows(plan, sid, wide);
+    const clash = rows.filter(r => Number(r.serial) === Number(row.serial) && r.id !== row.id);
+    const mine = [row.created || 0, row.id];
+    if (!clash.length || clash.every(r => { const o = [r.created || 0, r.id]; return mine[0] < o[0] || (mine[0] === o[0] && mine[1] < o[1]); })) { calm++; continue; }
+    calm = 0;
+    const used = new Set(rows.filter(r => r.id !== row.id).map(r => Number(r.serial)));
+    let n = explicit ? Number(row.serial) + 1 : Math.max(0, ...used) + 1;
+    while (used.has(n)) n++;
+    row = Object.assign({}, row, { serial: n, updated: Date.now() });
+    await put("rows", row.id, row);
+  }
+  if (row.serial !== from) row.movedFrom = from;
+  return row;
+}
+const dayOf = t => { const d = new Date(t); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); };
+const rowDay = r => r.day || dayOf(r.updated || r.at || 0);
+/** 一筆資料屬於哪一場：新資料有場次編號 sid；舊資料用日期當作一場 */
+const rowSess = r => r.sid || ("d:" + rowDay(r));
+function makeApi(io) {
+  // 一個方案所有場次的資料（只有管理者會用到）；預設方案還包含舊資料（沒有 plan 欄位的列）
+  const planRowsAll = async plan => plan === DEFAULT_PLAN
+    ? (await io.list("rows")).filter(x => planOfRow(x) === DEFAULT_PLAN)
+    : io.listWhere("rows", "plan", plan);
+  // 某一場的名單：一般人只查這一場（用 pd = 方案|場次），其他場的資料不會送到這台裝置
+  const sessRows = async (plan, sid, wide) => wide || sid.startsWith("d:")
+    ? (await planRowsAll(plan)).filter(r => rowSess(r) === sid)
+    : io.listWhere("rows", "pd", plan + "|" + sid);
+  const sessChecks = async (plan, sid, wide) => wide || sid.startsWith("d:")
+    ? (await io.listWhere("checks", "plan", plan)).filter(c => rowSess(c) === sid)
+    : io.listWhere("checks", "pd", plan + "|" + sid);
+  const api = {
+    /** 資料庫 = config/reference（單項、套組、費用、試管種類、管理密碼）＋ 每個方案各自一份文件（plans/<id>）。
+     *  舊資料放在 reference 裡的方案照樣讀得到；plans 集合裡有的以集合為準（deleted = 已刪除） */
+    async getReference() {
+      const [r, col] = await Promise.all([io.getRef(), io.list("plans").catch(() => [])]);
+      const ref = normRef(r ? JSON.parse(r.json) : JSON.parse(JSON.stringify(SEED_REF)));
+      const byId = new Map(ref.plans.map(p => [p.id, p]));
+      for (const d of col) { if (d.deleted) byId.delete(d.id); else byId.set(d.id, d); }
+      ref.plans = [...byId.values()];
+      return normRef(ref);
+    },
+    async getState(since, plan, sid, wide) {
+      const [pr, pc, rv] = await Promise.all([sessRows(plan, sid, wide), sessChecks(plan, sid, wide), io.getRefV()]);
+      const v = JSON.stringify([plan, sid, pr.map(x => [x.id, x.updated]).sort(), pc.map(c => [c.id, !!c.checked, c.count, c.at]).sort()]);
+      return { version: v, changed: v !== since, rows: pr, checks: pc, refVersion: rv || "seed" };
+    },
+    /** 管理者用：每個方案的筆數（全部場次） */
+    async planCounts() {
+      const counts = {};
+      for (const r of await io.list("rows")) { const k = planOfRow(r); counts[k] = (counts[k] || 0) + 1; }
+      return counts;
+    },
+    /** 管理者用：這個方案有資料的每一場（新的在前） */
+    async planSessions(plan) {
+      const m = new Map();
+      for (const r of await planRowsAll(plan)) {
+        const s = rowSess(r), e = m.get(s) || { sid: s, n: 0, first: Infinity, day: rowDay(r) };
+        e.n++; e.first = Math.min(e.first, r.updated || 0); m.set(s, e);
+      }
+      return [...m.values()].sort((a, b) => b.first - a.first);
+    },
+    async saveRow(d, wide) {
+      const rows = await sessRows(d.plan, d.sid, wide);
+      const row = Object.assign(applySave(rows, d), { sid: d.sid, day: dayOf(Date.now()), pd: d.plan + "|" + d.sid });
+      const old = rows.find(r => r.id === row.id); if (old && old.day) row.day = old.day;
+      await io.put("rows", row.id, row);
+      const explicit = !(d.serial === "" || d.serial == null);
+      // 撞號檢查放到背景進行，存檔不用等它
+      const clash = fixSerialClash(sessRows, io.put, d.plan, d.sid, wide, row, explicit);
+      return Object.assign({}, row, { clash });
+    },
+    /** 費用分頁一次存多筆：只改費用欄位（以資料庫裡最新的那一筆為準），10 筆一組同時寫入 */
+    async saveRows(list, wide) {
+      if (!list.length) return [];
+      const all = await sessRows(list[0].plan, list[0].sid, wide), out = [];
+      const rowsFor = list.map(d => {
+        const fresh = all.find(r => r.id === d.id);
+        const dd = fresh ? Object.assign({}, d, { items: fresh.items, serial: fresh.serial, staff: fresh.staff }) : d;
+        return Object.assign(applySave(all, dd), { sid: d.sid, day: (fresh && fresh.day) || dayOf(Date.now()), pd: d.plan + "|" + d.sid });
+      });
+      for (let i = 0; i < rowsFor.length; i += 10) {
+        const chunk = rowsFor.slice(i, i + 10);
+        await Promise.all(chunk.map(row => io.put("rows", row.id, row)));
+        out.push(...chunk);
+      }
+      return out;
+    },
+    async deleteRow(id) { await io.del("rows", id); return true; },
+    async setCheck(plan, sid, serial, color, count, by) {
+      const id = "k" + hash(plan + "|" + sid + "|" + serial + "|" + color);
+      await io.put("checks", id, { id, plan, sid, pd: plan + "|" + sid, serial, color, checked: count > 0, count, by: by || "", at: Date.now() });
+      return true;
+    },
+    /** 備份並清空一個方案某一場（sid 為 null = 全部場次）的名單與試管核對；其他方案不動。只在按「清空」或刪除方案時使用 */
+    async clearPlan(plan, planName, sid) {
+      // 指定場次時只讀這一場（一般人只有這一場的權限）
+      const pr = sid ? await sessRows(plan, sid, false) : await planRowsAll(plan);
+      const pc = sid ? await sessChecks(plan, sid, false) : await io.listWhere("checks", "plan", plan);
+      let name = null;
+      if (pr.length) {
+        name = "備份_" + planName + "_" + new Date().toLocaleString("sv").replace(/[-: ]/g, "").slice(0, 12);
+        await io.put("backups", "b" + uid(), { name, plan, planName, sid: sid || "全部", json: JSON.stringify(pr), at: Date.now() });
+      }
+      for (const r of pr) await io.del("rows", r.id);
+      for (const c of pc) await io.del("checks", c.id);
+      return name;
+    },
+    /** 存資料庫的某幾個部分（items / packages / fees / plans / tubeTypes） */
+    /** 存資料庫：只寫有改的部分。每個方案是獨立的文件，所以兩個人同時建立／修改不同方案不會互相蓋掉；
+     *  開新場次時，如果別人剛好已經用同一組密碼開了同一個方案的場次，就沿用那一場。存完再讀一次確認 */
+    async saveSetup(setup, planOps) {
+      planOps = planOps || { upsert: [], remove: [] };
+      const keys = Object.keys(setup), clean = p0 => { const p = Object.assign({}, p0); delete p.__start; return p; };
+      const sameStart = (x, p) => x && !x.deleted && x.passHash === p.passHash && x.passDay === p.passDay && !!x.sid;
+      for (let i = 0; i < 4; i++) {
+        if (keys.length) {
+          const r = await io.getRef();
+          const ref = r ? JSON.parse(r.json) : JSON.parse(JSON.stringify(SEED_REF));
+          Object.assign(ref, setup);
+          await io.putRef({ json: JSON.stringify(ref), v: Date.now() + Math.random() });
+        }
+        for (const p0 of planOps.upsert) {
+          const p = clean(p0);
+          if (p0.__start && sameStart(await io.getDoc("plans", p.id), p)) continue;   // 別人已經開了這一場：沿用
+          await io.put("plans", p.id, p);
+        }
+        for (const id of planOps.remove) await io.put("plans", id, { id, deleted: true, at: Date.now() });
+        if (planOps.upsert.length || planOps.remove.length) await io.bumpV();
+        const check = await api.getReference();
+        const ok = planOps.upsert.every(p0 => {
+          const p = clean(p0), x = check.plans.find(y => y.id === p.id);
+          if (p0.__start && sameStart(x, p)) return true;
+          return x && JSON.stringify(x) === JSON.stringify(normRef({ plans: [p] }).plans[0]);
+        }) && planOps.remove.every(id => !check.plans.some(y => y.id === id))
+          && keys.every(k => JSON.stringify(check[k]) === JSON.stringify(normRef({ [k]: setup[k] })[k] ?? setup[k]));
+        if (ok) return true;
+        await new Promise(r => setTimeout(r, 150 + Math.random() * 400));
+      }
+      throw new Error("同時有其他人在修改資料庫，請再按一次儲存");
+    },
+  };
+  return api;
+}
+function dbIo(db) {
+  return {
+    list: async col => (await db.collection(col).get()).docs.map(s => { const d = s.data(); return Object.assign({}, d, { id: d.id || s.id }); }),
+    listWhere: async (col, field, value) => (await db.collection(col).where(field, "==", value).get()).docs.map(s => { const d = s.data(); return Object.assign({}, d, { id: d.id || s.id }); }),
+    put: (col, id, data) => db.collection(col).doc(id).set(data),
+    del: (col, id) => db.collection(col).doc(id).delete(),
+    getRef: async () => { const s = await db.doc("config/reference").get(); return s.exists && s.data().json ? s.data() : null; },
+    // 輕量版本號：每次輪詢只讀這個小文件，資料庫有變動才下載整份資料庫
+    getRefV: async () => { const s = await db.doc("config/refv").get(); if (s.exists && s.data().v) return String(s.data().v); const r = await db.doc("config/reference").get(); return r.exists && r.data().v ? String(r.data().v) : null; },
+    putRef: async o => { await db.doc("config/reference").set(o); await db.doc("config/refv").set({ v: o.v }); },
+    getDoc: async (col, id) => { const s = await db.collection(col).doc(id).get(); return s.exists ? s.data() : null; },
+    bumpV: () => db.doc("config/refv").set({ v: Date.now() + Math.random() }),
+  };
+}
+function localIo() {
+  const mem = {};
+  const get = k => { try { return localStorage.getItem(k); } catch (e) { return mem[k] ?? null; } };
+  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { mem[k] = v; } };
+  const map = col => JSON.parse(get("demo2_" + col) || "{}");
+  return {
+    list: async col => Object.values(map(col)),
+    listWhere: async (col, field, value) => Object.values(map(col)).filter(x => x[field] === value),
+    put: async (col, id, data) => { const m = map(col); m[id] = data; put("demo2_" + col, JSON.stringify(m)); },
+    del: async (col, id) => { const m = map(col); delete m[id]; put("demo2_" + col, JSON.stringify(m)); },
+    getRef: async () => JSON.parse(get("demo2_ref") || "null"),
+    getRefV: async () => get("demo2_refv") || (() => { const r = JSON.parse(get("demo2_ref") || "null"); return r ? String(r.v) : null; })(),
+    putRef: async o => { put("demo2_ref", JSON.stringify(o)); put("demo2_refv", String(o.v)); },
+    getDoc: async (col, id) => map(col)[id] || null,
+    bumpV: async () => put("demo2_refv", String(Date.now() + Math.random())),
+  };
+}
+/** Google 版：資料存在 Google 試算表。同一瞬間的多個呼叫合併成一次送到伺服器（例如 getState 的 3 個查詢） */
+function gasIo() {
+  let queue = [], timer = null;
+  function flush() {
+    const q = queue; queue = []; timer = null;
+    google.script.run
+      .withSuccessHandler(res => q.forEach((c, i) => { const r = (res || [])[i] || {}; if (r.error) c.reject(new Error(r.error)); else c.resolve(r.value === undefined ? null : r.value); }))
+      .withFailureHandler(e => q.forEach(c => c.reject(e instanceof Error ? e : new Error(String(e && e.message || e)))))
+      .ioBatch(q.map(c => [c.op, c.args]), authCreds());
+  }
+  const call = (op, ...args) => new Promise((resolve, reject) => {
+    queue.push({ op, args, resolve, reject });
+    if (!timer) timer = setTimeout(flush, 0);
+  });
+  return {
+    list: col => call("list", col),
+    listWhere: (col, field, value) => call("listWhere", col, field, value),
+    put: (col, id, data) => call("put", col, id, data),
+    del: (col, id) => call("del", col, id),
+    getRef: async () => { const d = await call("getDoc", "config", "reference"); return d && d.json ? d : null; },
+    getRefV: () => call("getRefV"),
+    putRef: o => call("putRef", o),
+    getDoc: (col, id) => call("getDoc", col, id),
+    bumpV: () => call("bumpV"),
+    isOwner: async () => false,
+    whoami: () => call("whoami"),
+    tag: creds => call("tag", creds),
+    setStaffCode: cred => call("setStaffCode", cred),
+  };
+}
+/** 網頁放在 GitHub 等其他網址時：用一般網路請求連到 Google 試算表（不帶登入資料，多個 Google 帳號也不受影響） */
+function remoteIo(url) {
+  let queue = [], timer = null;
+  async function flush() {
+    const q = queue; queue = []; timer = null;
+    try {
+      const res = await fetch(url, { method: "POST", credentials: "omit", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ops: q.map(c => [c.op, c.args]), creds: authCreds() }) });
+      if (!res.ok) throw new Error("連線失敗（" + res.status + "）");
+      const out = await res.json();
+      if (out.error) throw new Error(out.error);
+      q.forEach((c, i) => { const r = (out.results || [])[i] || {}; if (r.error) c.reject(new Error(r.error)); else c.resolve(r.value === undefined ? null : r.value); });
+    } catch (e) { q.forEach(c => c.reject(e instanceof Error ? e : new Error(String(e)))); }
+  }
+  const call = (op, ...args) => new Promise((resolve, reject) => {
+    queue.push({ op, args, resolve, reject });
+    if (!timer) timer = setTimeout(flush, 0);
+  });
+  return {
+    list: col => call("list", col),
+    listWhere: (col, field, value) => call("listWhere", col, field, value),
+    put: (col, id, data) => call("put", col, id, data),
+    del: (col, id) => call("del", col, id),
+    getRef: async () => { const d = await call("getDoc", "config", "reference"); return d && d.json ? d : null; },
+    getRefV: () => call("getRefV"),
+    putRef: o => call("putRef", o),
+    getDoc: (col, id) => call("getDoc", col, id),
+    bumpV: () => call("bumpV"),
+    isOwner: async () => false,
+    whoami: () => call("whoami"),
+    tag: creds => call("tag", creds),
+    setStaffCode: cred => call("setStaffCode", cred),
+  };
+}
+/** Google 版每次請求都附上這台裝置知道的密碼雜湊，伺服器據此決定能讀寫哪些資料 */
+const credOf = new Map();   // 伺服器換算後的值 → 這台裝置算出的雜湊
+function authCreds() {
+  const out = new Set(credOf.values());
+  const sc = store.get("staffc", ""); if (sc) out.add(sc);
+  const a = adminSaved(); if (a && a.c) out.add(a.c);
+  for (const u of Object.values(unlocked())) if (u && u.c) out.add(u.c);
+  return [...out];
+}
+const isGas = () => !!(window.google && google.script && google.script.run);
+let gas = null;
+const wrap = (kind, api) => ({ kind, call: async (fn, ...a) => api[fn](...a) });
+let Backend = wrap("local", makeApi(localIo()));
+async function pickBackend() {
+  if (isGas()) { gas = gasIo(); Backend = wrap("gas", makeApi(gas)); version = ""; return; }
+  if (window.GAS_URL) { gas = remoteIo(window.GAS_URL); Backend = wrap("gas", makeApi(gas)); version = ""; return; }
+  if (!window.claude || !window.claude.use) return;
+  try {
+    const db = await Promise.race([window.claude.use("db"), new Promise(r => setTimeout(() => r(null), 15000))]);
+    if (db) { Backend = wrap("db", makeApi(dbIo(db))); version = ""; }
+  } catch (e) { /* 留在本機模式 */ }
+}
+let downloads = null;
+async function pickDownloads() {
+  if (!window.claude || !window.claude.use) return;
+  try { downloads = await window.claude.use("downloads"); } catch (e) { downloads = null; }
+}
+
+/* =====================================================================
+ * 畫面
+ * ===================================================================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>\x22\x27]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = n => (n === null || n === undefined || n === "") ? "" : Number(n).toLocaleString("zh-TW");
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+
+let reference = normRef(SEED_REF), currentPlan = store.get("plan", "");
+let engine = Engine.create(reference, currentPlan), keywords = engine.keywords();
+let version = "", refVersion = null, rawRows = [], rows = [];
+let editing = null;
+let checks = new Map();
+let viewSid = "", sessDays = {};   // 管理者查看的場次（空白 = 這個方案目前這一場）
+/** 方案目前這一場：設過今日密碼的方案有場次編號；沒有密碼的方案每天算一場 */
+const planSid = id => { const p = planById(id); return (p && p.sid) || ("d:" + today()); };
+const curSid = () => (viewSid && isAdmin()) ? viewSid : planSid(currentPlan);
+function sessLabel(id, sid) {
+  const p = planById(id), m = p && p.sessions.find(s => s.sid === sid);
+  if (m) return shortDay(m.day) + (m.by ? " " + m.by : "");
+  if (sid.startsWith("d:")) return shortDay(sid.slice(2));
+  const d = sessDays[sid];
+  return (d ? shortDay(d) : "過往場次") + (sid.startsWith("srestored") ? "（還原）" : "");
+}
+const newSession = (p, by) => { const sid = "s" + uid(); p.sid = sid; p.sessions = (p.sessions || []).concat({ sid, day: today(), by, at: Date.now() }); return sid; };
+const shortDay = d => d.split("-").slice(1).join("/");
+function rebuild() { engine = Engine.create(reference, currentPlan); keywords = engine.keywords(); }
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+function dialog(msg, { input = null, ok = "確定", cancel = "取消", danger = false } = {}) {
+  return new Promise(res => {
+    $("#mMsg").textContent = msg;
+    const inp = $("#mInput");
+    inp.classList.toggle("hidden", input === null); inp.value = input ?? "";
+    $("#mOk").textContent = ok; $("#mOk").classList.toggle("danger", danger);
+    $("#mCancel").textContent = cancel || ""; $("#mCancel").classList.toggle("hidden", !cancel);
+    $("#modal").classList.remove("hidden");
+    if (input !== null) setTimeout(() => inp.focus(), 50);
+    const done = v => { $("#modal").classList.add("hidden"); $("#mOk").onclick = $("#mCancel").onclick = inp.onkeydown = null; res(v); };
+    $("#mOk").onclick = () => done(input !== null ? inp.value : true);
+    $("#mCancel").onclick = () => done(input !== null ? null : false);
+    inp.onkeydown = e => { if (e.key === "Enter") $("#mOk").click(); };
+  });
+}
+const alertBox = msg => dialog(msg, { cancel: null });
+const confirmBox = (msg, ok = "確定", danger = true) => dialog(msg, { ok, danger });
+
+
+// ---------- 輸入人員與方案（每個方案 = 自己的套組 + 自己的名單）
+const staff = () => store.get("staff", "");
+const planById = id => reference.plans.find(p => p.id === id);
+const planName = (id = currentPlan) => (planById(id) || {}).name || "未選擇";
+function renderHeader() {
+  $("#staffBtn").textContent = staff() || "輸入人員";
+  $("#planBtn").textContent = "方案：" + planName() + (currentPlan && curSid() !== planSid(currentPlan) ? `（${sessLabel(currentPlan, curSid())}）` : "");
+  $("#setPlanName").textContent = planName();
+  $("#setPlanCount").textContent = `（${rows.length} 筆）`;
+}
+// ---------- 場次密碼與管理密碼
+// 今日場次：今天第一個輸入某組密碼的人建立這一場，之後輸入同一組密碼的人都進到同一場（只限今天）
+// 管理者：只有擁有者（你本人）能設定／重設管理密碼；知道密碼的人登入後一直有效
+// 密碼只存「雜湊值」
+/** Google 版：雜湊再交給伺服器換算（加上只有伺服器知道的金鑰），資料庫裡存的、畫面比對的都是換算後的值 */
+async function passHash(scope, pass) {
+  const c = await rawHash(scope, pass);
+  if (!gas) return c;
+  const t = (await gas.tag([c]))[0];
+  credOf.set(t, c);
+  return t;
+}
+async function rawHash(scope, pass) {
+  const s = "xunjian|" + scope + "|" + String(pass).trim();
+  try {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  } catch (e) { return "h" + hash(s) + hash(s.split("").reverse().join("")); }
+}
+const today = () => dayOf(Date.now());
+const planDay = p => p.passDay || (p.created ? dayOf(p.created) : "");
+const todayPlans = () => reference.plans.filter(p => p.passHash && planDay(p) === today());
+const unlocked = () => { try { return JSON.parse(store.get("unlocked", "{}")) || {}; } catch (e) { return {}; } };
+const setUnlocked = (id, h) => { const u = unlocked(); if (h) u[id] = { h, c: credOf.get(h) || (u[id] && u[id].h === h ? u[id].c : "") || "", day: today() }; else delete u[id]; store.set("unlocked", JSON.stringify(u)); };
+let ownerFlag = false;   // 是不是擁有者本人（由 Claude 判斷）
+const adminSaved = () => { try { return JSON.parse(store.get("admin", "null")); } catch (e) { return null; } };
+const isAdmin = () => { const a = adminSaved(); return !!reference.adminHash && !!a && a.h === reference.adminHash; };
+/** 能不能進入：管理者、沒有設密碼的方案、或今天在這台裝置輸入過正確密碼 */
+const canAccess = id => {
+  const p = planById(id); if (!p) return false;
+  if (isAdmin() || !p.passHash) return true;
+  const u = unlocked()[id];
+  return !!u && u.h === p.passHash && u.day === today();
+};
+const accessiblePlans = () => reference.plans.filter(p => canAccess(p.id));
+
+let startCounts = {}, pendingPass = "";
+function planBtns(list, counts) {
+  return list.map(p => `<button type="button" class="planbtn ${p.id === currentPlan ? "sel" : ""}" data-plan="${esc(p.id)}"><span>${esc(p.name)}</span><small>${counts && p.id in counts ? counts[p.id] + " 筆" : planDay(p) === today() ? "今日" : ""}</small></button>`).join("");
+}
+function renderStart() {
+  const admin = isAdmin(), open = reference.plans.filter(p => !p.passHash);
+  $("#sOpenBox").classList.toggle("hidden", admin || !open.length);
+  $("#sOpen").innerHTML = planBtns(open);
+  $("#sAdminBox").classList.toggle("hidden", !admin);
+  $("#sPlans").innerHTML = admin ? planBtns(reference.plans, startCounts) : "";
+  $("#startModal").querySelectorAll("[data-plan]").forEach(b => b.onclick = () => enterPlan(b.dataset.plan));
+  $("#sAdmin").textContent = admin ? "管理者已登入（登出）" : "管理者登入";
+}
+function showStep(n) { $("#sStep1").classList.toggle("hidden", n !== 1); $("#sStep2").classList.toggle("hidden", n !== 2); }
+async function openStart(required) {
+  $("#sStaff").value = staff();
+  $("#sPass").value = "";
+  $("#sTitle").textContent = required ? "進入今日場次" : "更換場次";
+  $("#sCancel").classList.toggle("hidden", !!required);
+  showStep(1);
+  $("#startModal").classList.remove("hidden");
+  startCounts = {};
+  renderStart();
+  if (isAdmin()) { try { startCounts = await Backend.call("planCounts"); } catch (e) {} renderStart(); }
+}
+function needName() {
+  const name = $("#sStaff").value.trim();
+  if (!name) { toast("請輸入您的名字"); $("#sStaff").focus(); return null; }
+  return name;
+}
+function enterPlan(id) {
+  if (!needName()) return;
+  if (!canAccess(id)) { toast("需要場次密碼"); return; }
+  if (feeDirty.size && id !== currentPlan) { toast("費用分頁還有未儲存的變更，請先儲存或放棄"); return; }
+  store.set("staff", $("#sStaff").value.trim());
+  $("#startModal").classList.add("hidden");
+  switchPlan(id);
+  poll(true);
+  toast("已進入「" + planName() + "」");
+}
+/** 今天用這組密碼的場次；萬一同時有兩場（兩人同時建立），以最早開場的那一場為準 */
+const sessStart = p => { const s = (p.sessions || []).find(x => x.sid === p.sid); return s ? s.at || 0 : p.created || 0; };
+async function findTodayPlan(pass) {
+  const list = todayPlans(), hs = await Promise.all(list.map(p => passHash(p.id, pass)));
+  const hit = list.filter((p, i) => hs[i] === p.passHash);
+  hit.sort((a, b) => sessStart(a) - sessStart(b) || (a.id < b.id ? -1 : 1));
+  return hit[0] || null;
+}
+$("#sOk").onclick = async () => {
+  if (!needName()) return;
+  const pass = $("#sPass").value.trim();
+  if (!pass) { toast("請輸入今日場次密碼"); $("#sPass").focus(); return; }
+  try { await loadRef(true); } catch (e) {}   // 先拿最新的場次，避免兩個人同時建立
+  const found = await findTodayPlan(pass);
+  if (found) { setUnlocked(found.id, found.passHash); enterPlan(found.id); return; }
+  if (pass.length < 4) { toast("場次密碼至少 4 個字"); $("#sPass").select(); return; }
+  // 今天第一個用這組密碼的人：建立這一場
+  pendingPass = pass;
+  const past = reference.plans.filter(p => !(p.passHash && planDay(p) === today())).slice().sort((a, b) => (b.created || 0) - (a.created || 0));
+  $("#sNewSrc").innerHTML = past.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.packages.length ? `（${p.packages.length} 個套組）` : ""}</option>`).join("") || `<option value="">（沒有過往方案）</option>`;
+  document.querySelector('input[name=sSrc][value=' + (past.length ? "old" : "new") + ']').checked = true;
+  fillNewName();
+  showStep(2);
+};
+$("#sPass").addEventListener("keydown", e => { if (e.key === "Enter") $("#sOk").click(); });
+function fillNewName() {
+  const useOld = document.querySelector('input[name=sSrc]:checked').value === "old", src = planById($("#sNewSrc").value);
+  const d = new Date();
+  $("#sNewPlan").value = useOld && src ? src.name : `${d.getMonth() + 1}/${d.getDate()} ${$("#sStaff").value.trim()}的場次`;
+}
+$("#sNewSrc").addEventListener("change", () => { document.querySelector('input[name=sSrc][value=old]').checked = true; fillNewName(); });
+document.querySelectorAll('input[name=sSrc]').forEach(r => r.addEventListener("change", fillNewName));
+$("#sBack").onclick = () => { pendingPass = ""; $("#sPass").value = ""; showStep(1); $("#sPass").focus(); };
+$("#sAddPlan").onclick = async () => {
+  const name = $("#sNewPlan").value.trim();
+  if (!name) { $("#sNewPlan").focus(); toast("請輸入場次名稱"); return; }
+  const useOld = document.querySelector('input[name=sSrc]:checked').value === "old";
+  const src = useOld ? planById($("#sNewSrc").value) : null;
+  if (useOld && !src) { toast("請選擇過往方案，或改選建立新方案"); return; }
+  if (reference.plans.some(p => p.name === name && (!src || p.id !== src.id))) { toast("已經有同名的場次，請換一個名稱"); return; }
+  $("#sAddPlan").disabled = true; $("#sAddPlan").textContent = "建立中…";
+  try {
+    // 你在選擇的這段時間，可能已經有同一場的人先建立了：先重新確認
+    try { await loadRef(true); } catch (e) {}
+    const early = await findTodayPlan(pendingPass);
+    if (early) { setUnlocked(early.id, early.passHash); pendingPass = ""; toast(`「${early.name}」剛剛已經有人建立了，已幫你加入`); enterPlan(early.id); return; }
+    const srcBefore = src ? clone(planById(src.id)) : null;
+    const next = clone(reference);
+    let id, ph;
+    if (src) {
+      // 沿用過往方案：開新的一場（新的場次編號），舊名單原封不動留在後台
+      id = src.id; ph = await passHash(id, pendingPass);
+      const np = next.plans.find(p => p.id === id);
+      Object.assign(np, { name, passHash: ph, passDay: today(), __start: true });
+      newSession(np, $("#sStaff").value.trim());
+    } else {
+      id = "p" + uid(); ph = await passHash(id, pendingPass);
+      const np = { id, name, packages: [], passHash: ph, passDay: today(), created: Date.now(), by: $("#sStaff").value.trim() };
+      newSession(np, np.by);
+      next.plans.unshift(np);
+    }
+    if (await commitSetup(next, `已建立今日的「${name}」，請把密碼告訴同一場的人`)) {
+      // 存完再確認幾次（等別人的存檔也到達）：如果同一時間別人也用這組密碼建立了，以最早的那一場為準，撤回自己這一場
+      let win = null;
+      for (let t = 0; t < 3 && !(win && win.id !== id); t++) {
+        await new Promise(r => setTimeout(r, 400 + Math.random() * 500));
+        try { reference = normRef(await Backend.call("getReference")); rebuild(); } catch (e) {}
+        win = await findTodayPlan(pendingPass);
+      }
+      if (win && win.id !== id) {
+        const undo = clone(reference);
+        if (srcBefore) undo.plans = undo.plans.map(p => p.id === id ? srcBefore : p); else undo.plans = undo.plans.filter(p => p.id !== id);
+        await commitSetup(undo, `「${win.name}」剛剛已經有人建立了，已幫你加入`);
+        id = win.id; ph = win.passHash;
+      }
+      setUnlocked(id, ph); pendingPass = ""; if (id === currentPlan) currentPlan = ""; enterPlan(id);
+    }
+  } finally { $("#sAddPlan").disabled = false; $("#sAddPlan").textContent = "建立並進入"; }
+};
+function switchPlan(id) {
+  const changed = id !== currentPlan || !!viewSid;
+  currentPlan = id; store.set("plan", currentPlan); viewSid = "";
+  if (changed) { version = ""; rawRows = []; checks = new Map(); feeDirty.clear(); feeSel.clear(); viewPlan = currentPlan; rebuild(); renderBulkFee(); renderDb(); recompute(); resetForm(); renderData(); }
+  renderHeader();
+}
+$("#sCancel").onclick = () => $("#startModal").classList.add("hidden");
+$("#sAdmin").onclick = async () => { if (isAdmin()) adminLogout(); else await adminLogin(); renderStart(); if (isAdmin()) { try { startCounts = await Backend.call("planCounts"); } catch (e) {} renderStart(); } };
+$("#planBtn").onclick = () => openStart(false);
+$("#staffBtn").onclick = () => openStart(false);
+$("#switchPlanBtn").onclick = () => openStart(false);
+
+/** 今天的其他場次是不是已經用了這組密碼 */
+async function passInUse(pass, exceptId) {
+  const list = todayPlans().filter(p => p.id !== exceptId), hs = await Promise.all(list.map(p => passHash(p.id, pass)));
+  return list.some((p, i) => hs[i] === p.passHash);
+}
+async function adminLogin() {
+  if (!reference.adminHash) {
+    if (ownerFlag) { if (await confirmBox("還沒有設定管理密碼。要現在設定嗎？", "現在設定", false)) await setAdminPass(); }
+    else await alertBox("管理密碼還沒有設定，請聯絡擁有者設定。");
+    return isAdmin();
+  }
+  const pass = await dialog("請輸入管理密碼", { input: "" });
+  if (pass === null) return false;
+  const ah = await passHash("admin", pass);
+  if (ah !== reference.adminHash) {
+    await alertBox(ownerFlag ? "管理密碼不對。\n忘記的話，可以到「設定 → 管理者」按「顯示密碼提示」或「重設管理密碼」。" : "管理密碼不對。\n忘記密碼請聯絡擁有者重設。");
+    return false;
+  }
+  store.set("admin", JSON.stringify({ h: reference.adminHash, c: credOf.get(ah) || "" }));
+  toast("管理者已登入：可以進入所有場次");
+  renderAdmin(); renderPlanSettings(); renderDb();
+  return true;
+}
+function adminLogout() { store.set("admin", "null"); if (viewSid) { viewSid = ""; version = ""; rawRows = []; recompute(); renderData(); poll(true); } toast("管理者已登出"); renderAdmin(); renderPlanSettings(); renderDb(); }
+/** 只有擁有者能設定、變更或重設（忘記密碼）管理密碼 */
+async function setAdminPass(forgot) {
+  if (!ownerFlag) { alertBox("只有擁有者可以設定管理密碼。"); return; }
+  const p1 = await dialog(forgot ? "重設管理密碼：輸入新的管理密碼（至少 6 個字）" : reference.adminHash ? "新的管理密碼（至少 6 個字）" : "設定管理密碼（至少 6 個字）。\n知道這組密碼的人可以進入所有場次、重設場次密碼、刪除場次。", { input: "" });
+  if (p1 === null) return;
+  if (p1.trim().length < 6) { alertBox("管理密碼至少 6 個字"); return; }
+  const p2 = await dialog("請再輸入一次管理密碼", { input: "" });
+  if (p2 === null) return;
+  if (p1.trim() !== p2.trim()) { alertBox("兩次輸入的密碼不一樣，請重新設定。"); return; }
+  const hint = await dialog("密碼提示（選填）：寫一句只有你看得懂的提示，忘記密碼時只有擁有者看得到。\n請不要直接寫密碼。", { input: reference.adminHint || "" });
+  if (hint === null) return;
+  if (hint.trim() && hint.trim() === p1.trim()) { alertBox("提示不能和密碼一樣"); return; }
+  const next = clone(reference); next.adminHash = await passHash("admin", p1); next.adminHint = hint.trim();
+  if (await commitSetup(next, forgot ? "管理密碼已重設，其他裝置要用新密碼重新登入" : "管理密碼已設定")) { store.set("admin", JSON.stringify({ h: next.adminHash })); renderAdmin(); renderPlanSettings(); }
+}
+function showHint() { if (!ownerFlag) return; alertBox(reference.adminHint ? "管理密碼提示：\n" + reference.adminHint : "設定密碼時沒有留下提示。\n想不起來的話，請按「重設管理密碼」。"); }
+function renderAdmin() {
+  const has = !!reference.adminHash, admin = isAdmin();
+  const note = !has ? (ownerFlag ? "還沒有設定管理密碼。設定後，知道密碼的人可以進入所有場次、看到每個場次的內容、重設場次密碼、刪除場次。" : "管理密碼還沒有設定，由擁有者設定。")
+    : admin ? "管理者已登入（一直有效，直到登出）：可以進入所有場次、重設場次密碼、刪除場次。" : "知道管理密碼的人登入後，可以進入所有場次並管理。";
+  $("#adminNote").textContent = note + (ownerFlag ? "（你是擁有者：只有你看得到密碼提示，也只有你能重設管理密碼。）" : has ? "忘記密碼請聯絡擁有者重設。" : "");
+  const btns = [];
+  if (has && !admin) btns.push(`<button class="btn primary" type="button" data-adm="in">管理者登入</button>`);
+  if (admin) btns.push(`<button class="btn" type="button" data-adm="out">登出管理者</button>`);
+  if (admin && gas) btns.push(`<button class="btn" type="button" data-adm="staff">更換員工通行碼</button>`);
+  if (ownerFlag && !has) btns.push(`<button class="btn primary" type="button" data-adm="set">設定管理密碼</button>`);
+  if (ownerFlag && has) btns.push(`<button class="btn" type="button" data-adm="hint">顯示密碼提示</button>`, `<button class="btn" type="button" data-adm="forgot">重設管理密碼</button>`);
+  $("#adminActions").innerHTML = btns.join("");
+  $("#adminActions").querySelectorAll("[data-adm]").forEach(b => b.onclick = () => ({ set: () => setAdminPass(false), forgot: () => setAdminPass(true), hint: showHint, out: adminLogout, in: adminLogin, staff: changeStaffCode })[b.dataset.adm]());
+}
+async function resetPlanPass(id) {
+  const p = planById(id); if (!p) return;
+  if (!canAccess(id)) { alertBox("要先進入這個方案（或用管理者登入）才能設定密碼"); return; }
+  const pass = await dialog(`設定「${p.name}」今日的場次密碼（至少 4 個字）\n設定後，今天同一場的人用這組密碼進入；舊密碼就不能再用。`, { input: "" });
+  if (pass === null) return;
+  if (pass.trim().length < 4) { alertBox("場次密碼至少 4 個字"); return; }
+  if (await passInUse(pass, id)) { alertBox("今天已經有其他場次用這組密碼，請換一組"); return; }
+  const next = clone(reference), ph = await passHash(id, pass);
+  const np = next.plans.find(x => x.id === id);
+  if (planDay(np) !== today() || !np.sid) newSession(np, staff());   // 隔天沿用：開新的一場，舊名單留在後台
+  Object.assign(np, { passHash: ph, passDay: today() });
+  if (await commitSetup(next, `已設定「${p.name}」今日的場次密碼，請告訴同一場的人`)) {
+    setUnlocked(id, ph); renderPlanSettings();
+
+  }
+}
+$("#todayPassBtn").onclick = () => resetPlanPass(currentPlan);
+
+// ---------- 分頁（每換一頁記一筆瀏覽紀錄，按「上一頁」會回到前一個分頁）
+const TABS = ["input", "list", "fee", "tube", "db", "set"];
+let curTab = "input";
+function renderTab(name) {
+  if (!TABS.includes(name)) name = "input";
+  curTab = name;
+  if (name === "set") renderPlanSettings();
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x.dataset.tab === name));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + name));
+  window.scrollTo(0, 0);
+}
+function showTab(name) {
+  if (name === curTab) return;
+  renderTab(name);
+  try { location.hash = name; } catch (e) {}
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => { returnTab = returnRow = null; showTab(b.dataset.tab); });
+const MODALS = ["#modal", "#startModal", "#recModal", "#pkgModal"];
+window.addEventListener("hashchange", () => {
+  // 上一頁時先關掉開著的視窗（開始視窗除外，必須選方案）
+  for (const m of MODALS) if (m !== "#startModal" && !$(m).classList.contains("hidden")) { if (m === "#modal") $("#mCancel").click(); else $(m).classList.add("hidden"); }
+  renderTab(location.hash.slice(1));
+});
+// 要離開或關閉整個網頁時提醒
+window.addEventListener("beforeunload", e => { e.preventDefault(); e.returnValue = ""; });
+
+// ---------- 資料同步
+function recompute() {
+  rows = rawRows.map(r => Object.assign({}, r, engine.computeRow(r.items, r.subsidy, r.fee_type, r.amount_override),
+    { serial: Number(r.serial), manual_amount: r.amount_override !== null && r.amount_override !== undefined && r.amount_override !== "" }));
+  rows.sort((a, b) => a.serial - b.serial);
+  // 萬一同一場出現重複的流水號（多人同時存檔、網路延遲），標成錯誤讓人看得到
+  const cnt = {}; rows.forEach(r => cnt[r.serial] = (cnt[r.serial] || 0) + 1);
+  rows.forEach(r => { if (cnt[r.serial] > 1) r.error = ["流水號重複，請把其中一筆改成別的號碼", r.error].filter(Boolean).join("\n"); });
+}
+function renderData() { renderLists(); renderStats(); renderTubes(); renderFee(); serialHint(); renderHeader(); if (curTab === "set") renderPlanSettings(); }
+let polling = false, pollTimer = null, pollFail = 0;
+let pollAgain = false;
+async function poll(force) {
+  if (polling) { if (force) pollAgain = true; return; }
+  if (!currentPlan) return;
+  polling = true; clearTimeout(pollTimer);
+  let lost = false;
+  try {
+    const j = await Backend.call("getState", force ? "" : version, currentPlan, curSid(), isAdmin());
+    $("#dot").className = "dot on";
+    if (j.refVersion !== undefined && refVersion !== null && j.refVersion !== refVersion) { refVersion = j.refVersion; await loadRef(true); }
+    else if (j.refVersion !== undefined) refVersion = j.refVersion;
+    if (!planById(currentPlan) || !canAccess(currentPlan)) lost = true;
+    else if (j.changed) {
+      version = j.version; rawRows = j.rows || [];
+      checks = new Map((j.checks || []).filter(c => c.checked || c.count > 0 || c.count < 0).map(c => [c.serial + "|" + c.color, c]));
+      applyPendingChecks();
+      recompute();
+      if (editing && !rows.find(r => r.id === editing)) { toast("您正在編輯的資料已被其他人刪除"); resetForm(); }
+      renderData();
+    }
+    pollFail = 0;
+  } catch (e) { $("#dot").className = "dot off"; pollFail++; }
+  polling = false;
+  if (lost) { toast("這個方案已被刪除或密碼已變更，請重新選擇"); currentPlan = ""; store.set("plan", ""); rawRows = []; recompute(); renderData(); openStart(true); return; }
+  if (pollAgain) { pollAgain = false; return poll(true); }
+  // 連線出問題時逐步拉長間隔（最多 30 秒），避免一直重試；恢復後回到 3.5 秒
+  const wait = pollFail ? Math.min(30000, 3500 * 2 ** Math.min(pollFail, 4)) : 3500;
+  pollTimer = setTimeout(() => { if (!document.hidden) poll(); else pollTimer = setTimeout(poll, 3000); }, wait);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+async function loadRef(quiet) {
+  try {
+    reference = normRef(await Backend.call("getReference"));
+    rebuild();
+    renderBulkFee(); renderDb(); suggest(); recompute(); renderData(); preview(); renderAdmin();
+  } catch (e) { if (!quiet) toast("資料庫載入失敗：" + e.message); }
+}
+
+// ---------- 輸入表單
+const SEP_RE = /[,，、;；|\/\\+＋\s　]+/;
+function suggestFor(input, box, onPick) {
+  box.innerHTML = "";
+  const raw = input.value;
+  if (!raw) return;
+  // 找出游標所在的那個詞（刪字、在中間改字時也會出現提示）
+  const pos = input.selectionStart == null ? raw.length : input.selectionStart;
+  const SEP1 = /[,，、;；|\/\\+＋\s　]/;
+  let s = pos, e = pos;
+  while (s > 0 && !SEP1.test(raw[s - 1])) s--;
+  while (e < raw.length && !SEP1.test(raw[e])) e++;
+  const q = raw.slice(s, e).toUpperCase();
+  if (!q) return;
+  const seen = new Set(), exact = [], out = [];
+  for (const k of keywords) {
+    const hit = k.alias.find(a => a.toUpperCase().startsWith(q)) || (k.name.toUpperCase().includes(q) ? k.alias[0] : null);
+    if (hit && !seen.has(hit.toUpperCase())) { seen.add(hit.toUpperCase()); (hit.toUpperCase() === q ? exact : out).push({ hit, k }); }
+  }
+  const list = exact.concat(out).slice(0, 10);
+  if (list.length === 1 && list[0].hit.toUpperCase() === q && e === raw.length) return; // 已經打完整，不再提示
+  list.forEach(({ hit, k }) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip";
+    b.innerHTML = esc(hit) + `<small>${esc(k.name)}${k.price != null ? " $" + money(k.price) : ""}</small>`;
+    b.onmousedown = ev => ev.preventDefault();
+    b.onclick = () => {
+      const sep = input === $("#pContent") ? "," : " ";
+      const before = raw.slice(0, s), after = raw.slice(e);
+      const tail = after && SEP1.test(after[0]) ? after : sep + after;
+      input.value = before + hit + tail;
+      const caret = (before + hit).length + 1;
+      input.focus();
+      try { input.setSelectionRange(caret, caret); } catch (err) {}
+      onPick();
+    };
+    box.appendChild(b);
+  });
+}
+const suggest = () => { $("#suggest").innerHTML = ""; };   // 輸入項目時不再自動帶出可能的內容
+["keyup", "click", "compositionend"].forEach(ev => $("#fItems").addEventListener(ev, e => { if (ev !== "keyup" || !["Enter"].includes(e.key)) suggest(); }));
+
+// ---------- 輸入項目檢查：查無醫令／套組時立即提示，並且不能儲存
+const SEP_END = /[,，、;；|\/\\+＋\s　]$/;
+let alertedMissing = new Set();
+function itemProblems(complete) {
+  const raw = $("#fItems").value;
+  let tokens = Engine.splitList(raw);
+  // 還在打最後一個字時先不檢查它（避免打到一半就跳錯）
+  if (!complete && document.activeElement === $("#fItems") && raw && !SEP_END.test(raw)) tokens = tokens.slice(0, -1);
+  const conv = engine.convertItems(tokens.join(","));
+  return { missing: conv.missing, pkgErr: conv.pkgErr };
+}
+function checkItems(complete) {
+  const p = itemProblems(complete);
+  const bad = p.missing.length > 0 || p.pkgErr.length > 0;
+  let html = p.missing.map(m => `<div style="margin-bottom:4px">查無「${esc(m)}」：
+      <button type="button" class="btn small" data-fix="item" data-kw="${esc(m)}">新增為單項</button>
+      <button type="button" class="btn small" data-fix="pkg" data-kw="${esc(m)}">新增為套組</button>
+      <button type="button" class="btn small" data-fix="alias" data-kw="${esc(m)}">加到現有項目的簡稱</button></div>`).join("");
+  html += p.pkgErr.map(e => `<div>${esc(e)}</div>`).join("");
+  if (bad) html += `<div style="font-weight:400">修正或新增後才能儲存</div>`;
+  $("#itemErr").innerHTML = html;
+  $("#itemErr").classList.toggle("hidden", !bad);
+  $("#fItems").classList.toggle("bad", bad);
+  $("#saveBtn").disabled = bad;
+  const fresh = p.missing.filter(m => !alertedMissing.has(Engine.nt(m)));
+  if (fresh.length) { fresh.forEach(m => alertedMissing.add(Engine.nt(m))); toast(`查無「${fresh.join("、")}」的醫令或套組`); }
+  return p;
+}
+$("#fItems").addEventListener("blur", () => checkItems(true));
+// 查無簡稱時：直接新增單項／套組，或加到現有項目的簡稱
+$("#itemErr").addEventListener("mousedown", e => { if (e.target.closest("[data-fix]")) e.preventDefault(); });
+$("#itemErr").addEventListener("click", e => {
+  const b = e.target.closest("[data-fix]"); if (!b) return;
+  const kw = b.dataset.kw;
+  if (b.dataset.fix === "item") openRec(-1, "items", { name: kw, alias: kw });
+  else if (b.dataset.fix === "pkg") openPkg(-1, currentPlan, { name: kw, alias: kw });
+  else addAliasTo(kw);
+});
+async function addAliasTo(kw) {
+  const t = await dialog(`要把「${kw}」加成哪一個單項或套組的簡稱？\n請輸入它的名稱或現有簡稱（例如：HbA1C、肝功能）`, { input: "" });
+  if (t === null || !t.trim()) return;
+  const key = Engine.nt(t);
+  const hit = r => Engine.splitList(r.alias).concat([r.name]).map(Engine.nt).includes(key);
+  const next = clone(reference);
+  const plan = next.plans.find(p => p.id === currentPlan);
+  const target = next.items.find(hit) || (plan && plan.packages.find(hit)) || next.packages.find(hit);
+  if (!target) { alertBox(`找不到「${t.trim()}」，請確認名稱，或改用「新增為單項／套組」。`); return; }
+  target.alias = Engine.splitList(target.alias).concat([kw]).join(",");
+  if (await commitSetup(next, `已把「${kw}」加為「${target.name}」的簡稱`)) checkItems(true);
+}
+
+const nextSerial = () => Math.max(0, ...rows.map(r => r.serial)) + 1;
+function serialHint() {
+  const v = $("#fSerial").value, hint = $("#serialHint");
+  if (!editing) $("#fSerial").placeholder = String(nextSerial());
+  if (!v) { hint.innerHTML = editing ? "" : `流水號留空 = 自動 ${nextSerial()}`; return; }
+  const n = Number(v);
+  const hit = rows.find(r => r.serial === n && r.id !== editing);
+  if (hit) {
+    hint.innerHTML = `<span class="warn">${n} 已有資料（${esc(hit.items || "無項目")}）</span><button class="link" type="button" id="goEdit">改成修改這筆</button>`;
+    $("#goEdit").onclick = () => editRow(hit.id);
+  } else hint.innerHTML = editing ? "" : `<span style="color:var(--ok)">✓ ${n} 可以使用</span>`;
+}
+function formData() {
+  const old = editing ? rows.find(x => x.id === editing) : null;
+  // 費用欄位改在「費用」分頁填寫；修改時保留原本的費用資料
+  return { id: editing, plan: currentPlan, sid: curSid(), serial: $("#fSerial").value, items: $("#fItems").value.trim(),
+    subsidy: old ? old.subsidy || "" : "", fee_type: old ? old.fee_type || "" : "",
+    amount_override: old && old.manual_amount ? old.amount_override : null, staff: staff() };
+}
+function preview() {
+  const d = formData();
+  const r = d.items ? engine.computeRow(d.items, d.subsidy, d.fee_type, d.amount_override) : null;
+  $("#pCodes").textContent = r ? (r.codes || "—") : "—";
+  $("#pAmount").textContent = r ? "$" + money(r.amount) + (d.amount_override != null ? "（手動金額）" : "") : "—";
+  const fee = r && editing ? (r.fee_label || "") : "";
+  $("#pFee").textContent = fee;
+  document.querySelectorAll(".pFeeRow").forEach(e => e.classList.toggle("hidden", !fee));
+  const err = r ? [r.error, editing && r.fee_error !== FEE_PENDING ? r.fee_error : ""].filter(Boolean).join("\n") : "";
+  $("#pErr").textContent = err;
+  document.querySelectorAll(".pErrRow").forEach(e => e.classList.toggle("hidden", !err));
+  checkItems(false);
+  return r;
+}
+let returnTab = null, returnRow = null;   // 從名單點進來修改時，存完回到名單
+function resetForm(serial) {
+  editing = null; alertedMissing = new Set();
+  $("#fItems").value = ""; $("#fSerial").value = serial || "";
+  $("#formTitle").textContent = "新增一筆"; $("#saveBtn").textContent = "儲存";
+  $("#editActions").classList.toggle("hidden", !serial); $("#deleteBtn").classList.add("hidden");
+  preview(); suggest(); renderLists(); serialHint();
+}
+function editRow(id) {
+  const r = rows.find(x => x.id === id); if (!r) return;
+  returnTab = curTab !== "input" ? curTab : null; returnRow = id;
+  editing = id; alertedMissing = new Set();
+  $("#fItems").value = r.items; $("#fSerial").value = r.serial;
+  $("#formTitle").textContent = `修改 ${r.serial} 號`; $("#saveBtn").textContent = "更新";
+  $("#editActions").classList.remove("hidden"); $("#deleteBtn").classList.remove("hidden");
+  showTab("input"); preview(); renderLists(); serialHint();
+}
+function newAtSerial(n) { returnTab = curTab !== "input" ? curTab : null; returnRow = null; resetForm(n); showTab("input"); $("#fItems").focus(); }
+/** 修改完（或取消、刪除）回到原本的分頁，並捲到那一列 */
+function goReturn() {
+  const t = returnTab, id = returnRow;
+  returnTab = returnRow = null;
+  if (!t) return false;
+  history.back();
+  setTimeout(() => {
+    if (curTab !== t) showTab(t);
+    const tr = id && document.querySelector(`#listBody tr[data-id="${CSS.escape(id)}"]`);
+    if (tr) tr.scrollIntoView({ block: "center" });
+  }, 250);
+  return true;
+}
+
+$("#fSerial").addEventListener("input", serialHint);
+$("#fSerial").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#fItems").focus(); } });
+$("#fItems").addEventListener("input", () => { suggest(); preview(); });
+$("#fItems").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("#saveBtn").click(); } });
+$("#cancelBtn").onclick = () => { resetForm(); goReturn(); };
+
+$("#saveBtn").onclick = async () => {
+  const d = formData();
+  if (!currentPlan) { openStart(true); return; }
+  if (!d.items) { toast("請先輸入項目"); $("#fItems").focus(); return; }
+  const prob = checkItems(true);
+  if (prob.missing.length || prob.pkgErr.length) {
+    await alertBox("無法儲存：\n" + (prob.missing.length ? `查無「${prob.missing.join("、")}」的醫令或套組\n` : "") + prob.pkgErr.join("\n") + "\n\n請修正輸入項目後再儲存。");
+    $("#fItems").focus(); return;
+  }
+  const c = engine.computeRow(d.items, d.subsidy, d.fee_type, d.amount_override);
+  const wasEditing = editing;
+  $("#saveBtn").disabled = true; $("#saveBtn").textContent = "儲存中…"; $("#dot").className = "dot busy";
+  try {
+    const r = await Backend.call("saveRow", d, isAdmin());
+    const { clash, ...saved } = r;
+    toast((wasEditing ? "已更新 " : "已儲存 ") + r.serial + " 號" + (c.error ? "（有提醒，請確認）" : ""));
+    // 先把這筆直接放進畫面，不用等重新讀取
+    rawRows = rawRows.filter(x => x.id !== saved.id).concat(saved); recompute(); renderData();
+    // 多人同時存到同一號的檢查在背景進行；真的撞號才通知
+    if (clash) clash.then(f => {
+      if (!f.movedFrom) return;
+      if (d.serial !== "" && d.serial != null) alertBox(`流水號 ${f.movedFrom} 剛好被別人同時用掉了，這一筆改存為 ${f.serial} 號。`);
+      else toast(`${f.movedFrom} 號剛好被別人用了，這一筆改存為 ${f.serial} 號`);
+      poll(true);
+    }).catch(() => {});
+    if (returnTab) returnRow = r.id;
+    resetForm();
+    poll(true);
+    if (!goReturn()) $("#fItems").focus();
+  } catch (e) { alertBox("儲存失敗：" + e.message); }
+  finally { $("#saveBtn").disabled = false; $("#saveBtn").textContent = editing ? "更新" : "儲存"; checkItems(false); }
+};
+$("#deleteBtn").onclick = async () => {
+  const r = rows.find(x => x.id === editing);
+  if (!r || !await confirmBox(`確定刪除 ${r.serial} 號（${r.items}）？\n刪除後無法復原，名單上會留下空白的 ${r.serial} 號。`, "刪除")) return;
+  try { await Backend.call("deleteRow", r.id); toast("已刪除 " + r.serial + " 號"); returnRow = null; resetForm(); poll(true); goReturn(); }
+  catch (e) { alertBox("刪除失敗：" + e.message); }
+};
+
+// ---------- 名單
+const minRows = () => Math.max(0, Math.min(2000, parseInt(store.get("minRows", "30"), 10) || 0));
+/** 名單從第一個輸入的（最小的）流水號開始列，中間空的號碼保留 */
+function sheetRows() {
+  const serials = rows.map(r => r.serial);
+  const start = serials.length ? Math.min(...serials) : 1;
+  const max = Math.max(start + minRows() - 1, ...serials);
+  const bySerial = new Map();
+  for (const r of rows) { if (!bySerial.has(r.serial)) bySerial.set(r.serial, []); bySerial.get(r.serial).push(r); }
+  const out = [];
+  let rn = 3;
+  for (let n = start; n <= max; n++) for (const row of bySerial.get(n) || [null]) out.push({ serial: n, row, rn: rn++ });
+  return out;
+}
+// 「還沒選費用種類」在名單畫面不算錯誤（改到費用分頁再填）；匯出 Excel 時照原本列出
+const FEE_PENDING = "已有金額，但未輸入費用種類";
+const errText = (r, all) => [r.error, all || r.fee_error !== FEE_PENDING ? r.fee_error : ""].filter(Boolean).join("\n");
+const feeText = r => r.fee_label || (r.amount > 0 && r.items ? (r.fee_type || "未選種類") + r.amount : "");
+function renderLists() {
+  const q = $("#search").value.trim().toUpperCase(), onlyErr = $("#onlyErr").checked;
+  const filtering = !!q || onlyErr;
+  const html = sheetRows().filter(({ row }) => !filtering || (row && (!onlyErr || errText(row)) &&
+      (!q || [row.serial, row.items, row.codes, row.subsidy, row.fee_type, row.fee_order, feeText(row), row.staff].join(" ").toUpperCase().includes(q))))
+    .map(({ serial, row, rn }) => {
+      if (!row) return `<tr class="blank" data-serial="${serial}"><td class="rn">${rn}</td><td class="sn">${serial}</td><td class="c-b add">＋ 新增</td><td class="c-c"></td><td class="c-d"></td><td class="c-e"></td><td class="c-f"></td></tr>`;
+      const err = errText(row);
+      return `<tr data-id="${esc(row.id)}" class="${row.id === editing ? "editing" : ""}" title="輸入人員：${esc(row.staff || "未記錄")}">
+        <td class="rn">${rn}</td><td class="sn">${serial}</td><td class="c-b">${esc(row.items)}</td><td class="c-c mono">${esc(row.codes)}</td>
+        <td class="c-d ${err ? "err" : ""}">${esc(err)}</td><td class="c-e">${esc(feeText(row))}</td><td class="c-f mono">${esc(row.fee_order)}</td></tr>`;
+    }).join("");
+  $("#listBody").innerHTML = html || `<tr><td colspan="7" class="muted" style="padding:12px">沒有符合的資料</td></tr>`;
+  $("#recent").innerHTML = rows.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 6).map(r => {
+    const err = errText(r);
+    return `<tr data-id="${esc(r.id)}" class="${r.id === editing ? "editing" : ""}"><td><b>${r.serial}</b></td><td>${esc(r.items)}</td><td class="mono hide-m">${esc(r.codes)}</td><td>${esc(feeText(r))}</td><td>${err ? `<span class="warn">${esc(err)}</span>` : ""}</td></tr>`;
+  }).join("") || `<tr><td class="muted">還沒有資料</td></tr>`;
+  const nErr = rows.filter(r => errText(r)).length;
+  $("#count").innerHTML = `<span class="cnt">${rows.length}</span>${nErr ? `<span class="badge" title="${nErr} 筆待確認">⚠${nErr}</span>` : ""}`;
+}
+$("#search").addEventListener("input", renderLists);
+$("#onlyErr").addEventListener("change", renderLists);
+
+// ---------- 試管核對
+const openTubes = new Set();
+/** 剛按下、還沒確定存進資料庫的核對：先以自己按的為準，避免讀到舊資料時閃回去 */
+const pendingChecks = new Map();
+function applyPendingChecks() {
+  for (const [key, p] of pendingChecks) {
+    const c = checks.get(key), sc = c ? Number(c.count == null ? (c.checked ? p.count : 0) : c.count) || 0 : 0;
+    if (sc === p.count || Date.now() - p.at > 10000) { pendingChecks.delete(key); continue; }
+    const i = key.indexOf("|"), serial = Number(key.slice(0, i)), color = key.slice(i + 1);
+    if (p.count !== 0) checks.set(key, { serial, color, checked: p.count > 0, count: p.count }); else checks.delete(key);
+  }
+}
+/** 這一號這個顏色已找到幾支（舊資料只有打勾 = 全部找到） */
+function foundCount(serial, ck, n) {
+  const c = checks.get(serial + "|" + ck);
+  if (!c || Number(c.count) < 0) return 0;
+  return Math.min(n, c.count == null ? (c.checked ? n : 0) : Number(c.count) || 0);
+}
+/** 劃掉 = 已有黃管、不用多抽（記成 count = -1，同場的人會同步看到） */
+let skipMode = false;
+const isSkip = (serial, ck) => { const c = checks.get(serial + "|" + ck); return !!c && Number(c.count) < 0; };
+const tubeNeed = t => {
+  const skipped = t.serials.filter(x => isSkip(x.serial, t.key));
+  return { skipped, need: t.total - skipped.reduce((a, x) => a + x.n, 0) };
+};
+function renderTubes() {
+  const s = engine.summary(rows), only = $("#tubeUnchecked").checked;
+  let totalN = 0, doneN = 0;
+  const html = s.tubes.map(t => {
+    const { skipped, need } = tubeNeed(t);
+    const found = t.serials.reduce((a, x) => a + foundCount(x.serial, t.key, x.n), 0);
+    totalN += need; doneN += found;
+    const all = found >= need;
+    if (only && all && !skipMode) return "";
+    const open = openTubes.has(t.key);
+    let body = "";
+    if (open) {
+      const types = t.types.map(y => `<div><b>${esc(y.type || "未設定種類")}</b> × ${y.count}　<span class="muted">${esc(y.serials.join("、"))}</span></div>`).join("");
+      const chips = t.serials.filter(x => skipMode || !only || (!isSkip(x.serial, t.key) && foundCount(x.serial, t.key, x.n) < x.n)).map(x => {
+        if (isSkip(x.serial, t.key)) return `<button type="button" class="chip tchip skip" data-check="${x.serial}" data-color="${esc(t.key)}" data-n="${x.n}">${x.serial}</button>`;
+        const f = foundCount(x.serial, t.key, x.n);
+        const cls = f >= x.n ? "ok" : f > 0 ? "part" : "";
+        const label = f >= x.n ? `✓ ${x.serial}${x.n > 1 ? `(${x.n})` : ""}` : f > 0 ? `${x.serial}　${f}/${x.n}` : `${x.serial}${x.n > 1 ? `(${x.n})` : ""}`;
+        return `<button type="button" class="chip tchip ${cls}" data-check="${x.serial}" data-color="${esc(t.key)}" data-n="${x.n}">${label}</button>`;
+      }).join("");
+      const note = skipped.length ? `<div class="skipnote">已劃掉（已有黃管，不用抽）：${skipped.map(x => x.serial).join("、")}</div>` : "";
+      body = `<div class="tgbody"><div class="types">${types}</div><div class="chips">${chips}</div>${note}</div>`;
+    }
+    return `<div class="tg ${all ? "done" : ""}"><button type="button" class="tghead" data-tg="${esc(t.key)}"><span class="tgname">${esc(t.color)}</span><span class="tgcnt">${need} 支${skipped.length ? `<small class="muted">（劃掉 ${skipped.length}）</small>` : ""}</span><span class="tgchk">找到 ${found}/${need}</span><span>${open ? "▾" : "▸"}</span></button>${body}</div>`;
+  }).join("");
+  $("#tubeList").innerHTML = html || `<p class="muted">${s.tubes.length ? "全部都核對完了 ✓" : "目前沒有需要額外試管的項目"}</p>`;
+  $("#tubeProgBox").classList.toggle("hidden", !totalN);
+  $("#tubeProg").textContent = `已找到 ${doneN} / ${totalN} 支`;
+  $("#tubeLeft").textContent = doneN >= totalN ? "全部找齊 ✓" : `還差 ${totalN - doneN} 支`;
+  $("#tubeLeft").classList.toggle("done", doneN >= totalN);
+  $("#tubeBar").style.width = (totalN ? Math.min(100, doneN / totalN * 100) : 0) + "%";
+  $("#tubeAllBtn").textContent = s.tubes.length && s.tubes.every(t => openTubes.has(t.key)) ? "全部收合" : "全部展開";
+}
+/** 每點一次多找到一支；找齊後再點一次歸零 */
+async function toggleCheck(serial, ck, n) {
+  const key = serial + "|" + ck;
+  let next;
+  if (skipMode) next = isSkip(serial, ck) ? 0 : -1;
+  else if (isSkip(serial, ck)) { toast(`${serial} 號已劃掉；要取消請先勾「劃掉模式」`); return; }
+  else { const cur = foundCount(serial, ck, n); next = cur >= n ? 0 : cur + 1; }
+  pendingChecks.set(key, { count: next, at: Date.now() });
+  if (next !== 0) checks.set(key, { serial, color: ck, checked: next > 0, count: next }); else checks.delete(key);
+  renderTubes();
+  if (next > 0 && next < n) toast(`${serial} 號已找到 ${next} 支，還差 ${n - next} 支`);
+  if (next < 0) toast(`${serial} 號已劃掉：已有黃管，不用抽`);
+  try { await Backend.call("setCheck", currentPlan, curSid(), serial, ck, next, staff()); poll(true); }
+  catch (e) { pendingChecks.delete(key); toast("核對儲存失敗：" + e.message); poll(true); }
+}
+$("#tubeSkipMode").addEventListener("change", e => { skipMode = e.target.checked; renderTubes(); if (skipMode) toast("劃掉模式：點流水號 = 已有黃管、不用抽"); });
+$("#tubeUnchecked").addEventListener("change", renderTubes);
+$("#tubeAllBtn").onclick = () => {
+  const keys = engine.summary(rows).tubes.map(t => t.key);
+  const allOpen = keys.length && keys.every(k => openTubes.has(k));
+  openTubes.clear(); if (!allOpen) keys.forEach(k => openTubes.add(k));
+  renderTubes();
+};
+
+// ---------- 統計
+/** 金額預估：不管有沒有選費用種類，先把每筆金額加總 */
+function estimate() {
+  const withAmt = rows.filter(r => r.items || Number(r.amount) > 0);
+  const total = withAmt.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const pending = withAmt.filter(r => !r.fee_order && Number(r.amount) > 0);
+  const pendingAmt = pending.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  return { n: withAmt.length, total, done: total - pendingAmt, pending, pendingAmt };
+}
+function renderStats() {
+  const est = estimate();
+  $("#feeTotals").innerHTML = `預估總額 <b>$${money(est.total)}</b>（${est.n} 筆）｜尚未選費用種類 <b>${est.pending.length}</b> 筆，$${money(est.pendingAmt)}`;
+  // 各類費用小計（已選費用種類的部分，依「費用種類」的統計分類）
+  $("#feeCats").innerHTML = engine.summary(rows).fees.map(f => {
+    const tot = f.name === "總額";
+    return `<div class="${tot ? "tot" : f.amount ? "" : "zero"}"><span>${tot ? "已選費用合計" : esc(f.name)}</span><span>$${money(f.amount)}</span></div>`;
+  }).join("");
+}
+
+// ---------- 匯出 Excel
+function buildWorkbook() {
+  const head = ["流水號", "輸入項目", "醫令代碼", "錯誤訊息", "費用", "費用醫令"];
+  const list = [null, head.map(h => ({ v: h, s: 1 }))];
+  for (const { serial, row } of sheetRows()) {
+    if (!row) { list.push([String(serial)]); continue; }
+    const err = errText(row, true);
+    list.push([String(serial), row.items, row.codes, { v: err, s: err ? 2 : 3 }, feeText(row), row.fee_order]);
+  }
+  const s = engine.summary(rows);
+  const est = estimate();
+  const sum = [[{ v: "統計項目", s: 1 }, { v: "金額", s: 1 }], ...s.fees.map(f => [f.name, f.amount]),
+    null, ["預估總額（依項目金額）", est.total], ["尚未選費用種類", est.pendingAmt, est.pending.map(r => r.serial).join("、")]];
+  sum.push(null);
+  sum.push([{ v: "試管顏色", s: 1 }, { v: "流水號", s: 1 }, { v: "數量", s: 1 }, { v: "試管種類", s: 1 }, { v: "已劃掉（已有黃管）", s: 1 }]);
+  for (const t of s.tubes) {
+    const { skipped, need } = tubeNeed(t);
+    const keep = t.serials.filter(x => !isSkip(x.serial, t.key)).map(x => x.serial + (x.n > 1 ? `(${x.n})` : "")).join("、");
+    sum.push([t.color, keep, need, t.types.map(y => (y.type || "未設定種類") + "×" + y.count).join("、"), skipped.map(x => x.serial).join("、")]);
+  }
+  return Xlsx.build([
+    { name: "名單", rows: list, widths: [8, 24, 28, 28, 22, 30] },
+    { name: "費用統計", rows: sum, widths: [18, 40, 8, 40, 24] },
+  ]);
+}
+$("#exportBtn").onclick = async () => {
+  const blob = buildWorkbook();
+  const d = new Date(), p = n => String(n).padStart(2, "0");
+  const pn = planName().replace(/[^\p{L}\p{N} _.-]/gu, "").trim() || "名單";
+  const name = `巡檢名單_${pn}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.xlsx`;
+  if (downloads) {
+    try { await downloads.save({ filename: name, data: blob }); toast(`已匯出 ${rows.length} 筆`); }
+    catch (e) { if (e && e.code !== "declined") alertBox("匯出失敗：" + (e.message || e.code)); }
+    return;
+  }
+  const a = $("#dlLink"); a.href = URL.createObjectURL(blob); a.download = name;
+  $("#dlFallback").classList.remove("hidden");
+  a.click();
+  toast(`已匯出 ${rows.length} 筆`);
+};
+
+// ---------- 資料庫（單項、套組、費用、試管種類）
+const SCHEMA = {
+  items: { label: "單項醫令",
+    cols: [["name", "名稱"], ["alias", "簡稱"], ["code", "醫令代碼"], ["price", "費用", "num"], ["tube", "試管顏色"], ["tube_type", "試管種類"]],
+    fields: [{ k: "name", l: "名稱" }, { k: "alias", l: "簡稱（輸入時用，多個用逗號分隔）" }, { k: "code", l: "醫令代碼（多個用逗號分隔）" },
+      { k: "price", l: "費用", num: true }, { k: "tube", l: "試管顏色（例：多黃、多紫；不需額外試管就留空）", list: "colors" },
+      { k: "tube_type", l: "試管種類（例：血清病毒黃）", list: "tubeTypes" }],
+    required: ["name", "code"], note: "試管統計依「試管顏色」分組，「試管種類」用來看每種管子各要幾支。" },
+  fees: { label: "費用種類",
+    cols: [["name", "名稱"], ["alias", "簡稱"], ["code", "醫令代碼"], ["category", "統計分類"]],
+    fields: [{ k: "name", l: "名稱（例：公卡）" }, { k: "alias", l: "簡稱（多個用逗號分隔）" }, { k: "code", l: "醫令代碼" }, { k: "category", l: "統計分類（例：公費-刷卡）" }],
+    required: ["name", "code"], note: "名稱與簡稱用在「費用種類」按鈕和「補助／公費」欄；統計分類決定費用統計的列。" },
+  tubeTypes: { label: "試管種類",
+    cols: [["name", "試管種類"], ["color", "顏色"], ["_used", "使用的單項"]],
+    fields: [{ k: "name", l: "試管種類名稱" }, { k: "color", l: "顏色（參考用）" }],
+    required: ["name"], note: "在「單項醫令」裡設定每個項目用哪種試管。" },
+};
+let dbPart = "items";
+document.querySelectorAll("#dbNav [data-db]").forEach(b => b.onclick = () => {
+  dbPart = b.dataset.db;
+  document.querySelectorAll("#dbNav [data-db]").forEach(x => x.classList.toggle("sel", x === b));
+  $("#dbSearch").value = ""; renderDb();
+});
+$("#dbSearch").addEventListener("input", renderDb);
+const usedBy = name => (reference.items || []).filter(i => Engine.nt(i.tube_type) === Engine.nt(name)).map(i => i.name);
+const clone = o => JSON.parse(JSON.stringify(o));
+let viewPlan = null;   // 資料庫 → 套組 目前檢視的方案
+function renderPlanBar() {
+  const list = accessiblePlans();
+  if (!viewPlan || !canAccess(viewPlan)) viewPlan = canAccess(currentPlan) ? currentPlan : (list[0] || {}).id || "";
+  $("#planSel").innerHTML = list.map(p => `<option value="${esc(p.id)}"${p.id === viewPlan ? " selected" : ""}>方案：${esc(p.name)}${p.id === currentPlan ? "（我正在用）" : ""}</option>`).join("");
+  $("#planDelBtn").disabled = reference.plans.length <= 1;
+}
+function pkgRowsHtml(scope, q) {
+  const eng = Engine.create(reference, viewPlan);
+  return (scope ? planById(scope).packages : reference.packages).map((p, i) => ({ p, i }))
+    .filter(({ p }) => !q || [p.name, p.alias, p.content].join(" ").toUpperCase().includes(q))
+    .map(({ p, i }) => {
+      const c = eng.checkPackage(p);
+      const msgs = c.errs.concat(c.warns);
+      const status = msgs.length ? `<span class="warn">${esc(msgs.join("\n"))}</span>` : `<span class="mono" style="font-size:12px">${esc(c.codes)}</span>`;
+      return `<tr data-dbrow="${i}" data-scope="${esc(scope)}"><td><b>${esc(p.name)}</b><span class="sub">簡稱：${esc(p.alias || "—")}</span></td><td>${esc(p.content)}<span class="sub">${status}</span></td><td class="num">${money(Engine.toPrice(p.price))}</td></tr>`;
+    }).join("");
+}
+const DB_VIEW = {
+  // [欄寬, 標題, 內容]
+  items: [["36%", "項目", r => `<b>${esc(r.name)}</b><span class="sub">簡稱：${esc(r.alias || "—")}</span>`],
+          ["46%", "醫令／試管", r => `<span class="mono">${esc(r.code)}</span>${r.tube ? `<span class="sub">試管：${esc(r.tube)}${r.tube_type ? "｜" + esc(r.tube_type) : ""}</span>` : ""}`],
+          ["18%", "費用", r => money(Engine.toPrice(r.price)), "num"]],
+  fees: [["45%", "名稱", r => `<b>${esc(r.name)}</b><span class="sub">簡稱：${esc(r.alias || "—")}</span>`],
+         ["55%", "醫令／統計分類", r => `<span class="mono">${esc(r.code)}</span><span class="sub">${esc(r.category || "")}</span>`]],
+  tubeTypes: [["40%", "試管種類", r => `<b>${esc(r.name)}</b>${r.color ? `<span class="sub">${esc(r.color)}</span>` : ""}`],
+              ["60%", "使用的單項", r => { const u = usedBy(r.name); return u.length ? esc(u.join("、")) : "—"; }]],
+  packages: [["34%", "套組", null], ["48%", "內容／轉換結果", null], ["18%", "費用", null, "num"]],
+};
+function renderDb() {
+  const q = $("#dbSearch").value.trim().toUpperCase();
+  const view = DB_VIEW[dbPart];
+  $("#planBar").classList.toggle("hidden", dbPart !== "packages");
+  $("#dbCols").innerHTML = view.map(([w]) => `<col style="width:${w}">`).join("");
+  $("#dbHead").innerHTML = "<tr>" + view.map(([, l, , n]) => `<th class="${n || ""}">${l}</th>`).join("") + "</tr>";
+  const span = view.length;
+  if (dbPart === "packages") {
+    renderPlanBar();
+    $("#dbBody").innerHTML =
+      `<tr class="sect"><td colspan="${span}">方案「${esc(planName(viewPlan))}」的套組</td></tr>` +
+      (pkgRowsHtml(viewPlan, q) || `<tr><td colspan="${span}" class="muted">這個方案還沒有套組</td></tr>`) +
+      `<tr class="sect"><td colspan="${span}">共用套組（所有方案都會用到）</td></tr>` +
+      (pkgRowsHtml("", q) || `<tr><td colspan="${span}" class="muted">沒有符合的共用套組</td></tr>`);
+    $("#dbNote").textContent = "點任一套組可以修改。方案的套組和共用套組同名時，以方案的為準；同一個簡稱如果同時是單項，輸入時會先對應到單項。";
+    return;
+  }
+  const list = (reference[dbPart] || []).map((r, i) => ({ r, i }));
+  $("#dbBody").innerHTML = list.filter(({ r }) => !q || Object.values(r).join(" ").toUpperCase().includes(q)).map(({ r, i }) =>
+    `<tr data-dbrow="${i}">` + view.map(([, , f, n]) => `<td class="${n || ""}">${f(r)}</td>`).join("") + "</tr>").join("")
+    || `<tr><td colspan="${span}" class="muted">沒有符合的資料</td></tr>`;
+  $("#dbNote").textContent = "點任一列可以修改。" + SCHEMA[dbPart].note;
+}
+$("#dbAddBtn").onclick = () => dbPart === "packages" ? openPkg(-1, viewPlan) : openRec(-1);
+$("#planSel").addEventListener("change", () => { viewPlan = $("#planSel").value; renderDb(); });
+
+/** 存資料庫變更（單項、套組、方案、費用、試管種類） */
+async function commitSetup(next, msg) {
+  const starts = new Set((next.plans || []).filter(p => p.__start).map(p => p.id));   // 這次是「開新場次」的方案
+  next = normRef(next);
+  try {
+    // 只送出有改的部分；方案逐一比對
+    const setup = {};
+    for (const k of ["items", "packages", "fees", "tubeTypes", "adminHash", "adminHint"])
+      if (JSON.stringify(next[k] ?? "") !== JSON.stringify(reference[k] ?? "")) setup[k] = next[k] ?? "";
+    const before = new Map(reference.plans.map(p => [p.id, JSON.stringify(p)]));
+    const planOps = { upsert: next.plans.filter(p => before.get(p.id) !== JSON.stringify(p)), remove: reference.plans.filter(p => !next.plans.some(x => x.id === p.id)).map(p => p.id) };
+    planOps.upsert = planOps.upsert.map(p => starts.has(p.id) ? Object.assign({}, p, { __start: true }) : p);
+    await Backend.call("saveSetup", setup, planOps);
+    reference = normRef(await Backend.call("getReference")); rebuild();
+    renderBulkFee(); renderDb(); recompute(); renderData(); preview();
+    toast(msg); poll(true);
+    return true;
+  } catch (e) { alertBox("儲存失敗：" + e.message); return false; }
+}
+function saveRefPart(part, list, msg) { const next = clone(reference); next[part] = list; return commitSetup(next, msg); }
+
+async function askPlanName(title, def) {
+  const n = await dialog(title, { input: def || "" });
+  if (n === null) return null;
+  const name = n.trim();
+  if (!name) { await alertBox("方案名稱不能空白"); return null; }
+  if (reference.plans.some(p => p.name === name)) { await alertBox(`已經有叫「${name}」的方案了`); return null; }
+  return name;
+}
+$("#planNewBtn").onclick = async () => {
+  const name = await askPlanName("新方案的名稱（例如公司名稱＋場次）");
+  if (!name) return;
+  const id = "p" + uid(), ph = await askNewPlanPass(id); if (!ph) return;
+  const next = clone(reference);
+  next.plans.push(Object.assign({ id, name, packages: [], passHash: ph, passDay: today(), created: Date.now(), by: staff() }, (() => { const t = {}; newSession(t, staff()); return t; })()));
+  if (await commitSetup(next, `已新增方案「${name}」（還沒有套組）`)) { setUnlocked(id, ph); viewPlan = id; renderDb(); }
+};
+$("#planCopyBtn").onclick = async () => {
+  const src = planById(viewPlan); if (!src) return;
+  const name = await askPlanName(`複製「${src.name}」的套組成新方案，新方案名稱：`, src.name + " 複製");
+  if (!name) return;
+  const id = "p" + uid(), ph = await askNewPlanPass(id); if (!ph) return;
+  const next = clone(reference);
+  next.plans.push(Object.assign({ id, name, packages: clone(src.packages), passHash: ph, passDay: today(), created: Date.now(), by: staff() }, (() => { const t = {}; newSession(t, staff()); return t; })()));
+  if (await commitSetup(next, `已複製成「${name}」`)) { setUnlocked(id, ph); viewPlan = id; renderDb(); }
+};
+async function renamePlan(id) {
+  const p = planById(id); if (!p) return;
+  if (!canAccess(id)) { alertBox("要先進入這個方案（或用管理者登入）才能改名"); return; }
+  const name = await askPlanName(`把方案「${p.name}」改名為：`, p.name);
+  if (!name) return;
+  const next = clone(reference);
+  next.plans.find(x => x.id === p.id).name = name;
+  if (await commitSetup(next, `已改名為「${name}」`)) { renderHeader(); renderPlanSettings(); }
+}
+$("#planRenameBtn").onclick = () => renamePlan(viewPlan);
+$("#renamePlanBtn").onclick = () => { if (!currentPlan) { openStart(true); return; } renamePlan(currentPlan); };
+async function askNewPlanPass(id) {
+  const pass = await dialog("設定這個方案的場次密碼（至少 4 個字），之後告訴同一場的人", { input: "" });
+  if (pass === null) return null;
+  if (pass.trim().length < 4) { await alertBox("場次密碼至少 4 個字"); return null; }
+  if (await passInUse(pass)) { await alertBox("這組密碼已經有其他場次在用，請換一組"); return null; }
+  return passHash(id, pass);
+}
+async function deletePlan(id) {
+  const p = planById(id); if (!p) return;
+  if (reference.plans.length <= 1) { alertBox("至少要保留一個方案"); return; }
+  if (!canAccess(id)) { alertBox("需要這個方案的場次密碼或管理密碼才能刪除"); return; }
+  let n = "";
+  if (isAdmin()) { try { n = ((await Backend.call("planCounts"))[p.id] || 0) + " 筆"; } catch (e) {} }
+  else if (id === currentPlan) n = rows.length + " 筆";
+  if (!await confirmBox(`確定刪除方案「${p.name}」？\n${p.packages.length ? `它的 ${p.packages.length} 個套組會刪除；` : ""}名單${n ? " " + n : ""}會先備份再清空。\n其他方案不受影響。正在用這個方案的人會被要求重新選方案。`, "刪除方案")) return;
+  try { await Backend.call("clearPlan", p.id, p.name, null); } catch (e) { alertBox("刪除失敗：" + e.message); return; }
+  const next = clone(reference);
+  next.plans = next.plans.filter(x => x.id !== p.id);
+  if (viewPlan === p.id) viewPlan = null;
+  if (await commitSetup(next, `已刪除方案「${p.name}」`) && p.id === currentPlan) { currentPlan = ""; store.set("plan", ""); rawRows = []; recompute(); renderData(); openStart(true); }
+  renderPlanSettings();
+}
+$("#planDelBtn").onclick = () => deletePlan(viewPlan);
+async function renderDaySel() {
+  $("#dayBox").classList.toggle("hidden", !isAdmin());
+  if (!isAdmin() || !currentPlan) return;
+  let ss = [];
+  try { ss = await Backend.call("planSessions", currentPlan); } catch (e) {}
+  const cur = planSid(currentPlan);
+  if (!ss.some(s => s.sid === cur)) ss.unshift({ sid: cur, n: 0 });
+  if (!ss.some(s => s.sid === curSid())) ss.push({ sid: curSid(), n: 0 });
+  sessDays = Object.fromEntries(ss.filter(s => s.day).map(s => [s.sid, s.day]));
+  $("#daySel").innerHTML = ss.map(s => `<option value="${esc(s.sid)}"${s.sid === curSid() ? " selected" : ""}>${esc(sessLabel(currentPlan, s.sid))}（${s.n} 筆）${s.sid === cur ? "－目前這一場" : ""}</option>`).join("");
+}
+$("#daySel").addEventListener("change", () => {
+  const s = $("#daySel").value;
+  if (feeDirty.size) { toast("費用分頁還有未儲存的變更，請先儲存或放棄"); $("#daySel").value = curSid(); return; }
+  viewSid = s === planSid(currentPlan) ? "" : s;
+  version = ""; rawRows = []; checks = new Map(); recompute(); resetForm(); renderData(); poll(true);
+  toast(viewSid ? `正在查看 ${sessLabel(currentPlan, s)} 的名單（管理者）` : "回到目前這一場");
+});
+async function renderPlanSettings() {
+  renderDaySel();
+  const admin = isAdmin(), list = reference.plans;
+  $("#planListCard").classList.toggle("hidden", !admin);
+  if (!admin) return;
+  let counts = {};
+  try { counts = await Backend.call("planCounts"); } catch (e) {}
+  $("#planListTitle").textContent = "所有方案管理";
+  $("#planListNote").textContent = "進入：切換到該方案。改名：更改方案名稱。改密碼：設定該方案今天的場次密碼。刪除：連同套組一起刪除，名單會先備份再清空。";
+  $("#planList").innerHTML = list.map(p => `<div class="inrow" style="align-items:center;padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap">
+    <div class="grow" style="min-width:150px"><b>${esc(p.name)}</b>${p.id === currentPlan ? ' <span class="muted">（我正在用）</span>' : ""}<div class="muted" style="font-size:13px">名單 ${counts[p.id] || 0} 筆</div></div>
+    ${admin && p.id !== currentPlan ? `<button type="button" class="btn small" data-goplan="${esc(p.id)}">進入</button>` : ""}
+    <button type="button" class="btn small" data-renameplan="${esc(p.id)}">改名</button>
+    <button type="button" class="btn small" data-resetpass="${esc(p.id)}">${p.passHash ? "改密碼" : "設定密碼"}</button>
+    <button type="button" class="btn small danger" data-delplan="${esc(p.id)}"${reference.plans.length <= 1 ? " disabled" : ""}>刪除</button></div>`).join("")
+    || `<p class="muted">沒有可以使用的方案</p>`;
+  $("#planList").querySelectorAll("[data-delplan]").forEach(b => b.onclick = () => deletePlan(b.dataset.delplan));
+  $("#planList").querySelectorAll("[data-resetpass]").forEach(b => b.onclick = () => resetPlanPass(b.dataset.resetpass));
+  $("#planList").querySelectorAll("[data-renameplan]").forEach(b => b.onclick = () => renamePlan(b.dataset.renameplan));
+  $("#planList").querySelectorAll("[data-goplan]").forEach(b => b.onclick = () => {
+    if (feeDirty.size) { toast("費用分頁還有未儲存的變更，請先儲存或放棄"); return; }
+    switchPlan(b.dataset.goplan); poll(true); renderPlanSettings(); toast("已進入「" + planName() + "」");
+  });
+}
+
+let recIndex = -1, recPart = "items";
+function openRec(i, part = dbPart, preset = {}) {
+  recPart = part;
+  const sc = SCHEMA[recPart]; recIndex = i;
+  const r = i >= 0 ? reference[recPart][i] : preset;
+  $("#recTitle").textContent = (i >= 0 ? "修改" : "新增") + sc.label + (i >= 0 && r.name ? "：" + r.name : "");
+  $("#recFields").innerHTML = sc.fields.map(f => `<label class="f" for="rf_${f.k}">${esc(f.l)}</label><input type="${f.num ? "number" : "text"}" id="rf_${f.k}"${f.num ? ' inputmode="numeric"' : ""}${f.list ? ` list="dl_${f.list}"` : ""} autocomplete="off">`).join("");
+  sc.fields.forEach(f => { $("#rf_" + f.k).value = r[f.k] ?? ""; });
+  const colors = [...new Set((reference.items || []).map(x => String(x.tube || "").trim()).filter(Boolean))];
+  $("#dl_colors").innerHTML = colors.map(c => `<option value="${esc(c)}">`).join("");
+  $("#dl_tubeTypes").innerHTML = (reference.tubeTypes || []).map(t => `<option value="${esc(t.name)}">${esc(t.color || "")}</option>`).join("");
+  $("#recInfoBox").classList.add("hidden");
+  $("#recDelBtn").classList.toggle("hidden", i < 0);
+  $("#recModal").classList.remove("hidden");
+  setTimeout(() => $("#rf_" + sc.fields[0].k).focus(), 50);
+}
+$("#recCancelBtn").onclick = () => $("#recModal").classList.add("hidden");
+$("#recSaveBtn").onclick = async () => {
+  const sc = SCHEMA[recPart], rec = {};
+  const old = recIndex >= 0 ? reference[recPart][recIndex] : {};
+  Object.assign(rec, old);
+  for (const f of sc.fields) { const v = $("#rf_" + f.k).value.trim(); rec[f.k] = f.num ? (v === "" ? "" : Number(v)) : v; }
+  for (const k of sc.required) if (rec[k] === "" || rec[k] == null) { alertBox("請填寫「" + sc.fields.find(f => f.k === k).l.replace(/（.*$/, "") + "」"); return; }
+  const list = (reference[recPart] || []).slice();
+  if (recPart !== "tubeTypes") {
+    const keys = Engine.splitList(rec.alias).concat([rec.name]).map(Engine.nt);
+    const dup = list.find((x, j) => j !== recIndex && Engine.splitList(x.alias).concat([x.name]).map(Engine.nt).some(k => keys.includes(k)));
+    if (dup && !await confirmBox(`名稱或簡稱和「${dup.name}」重複，輸入時只會對應到排在前面的那一個。\n仍要儲存嗎？`, "仍要儲存", false)) return;
+  } else if (list.some((x, j) => j !== recIndex && Engine.nt(x.name) === Engine.nt(rec.name))) { alertBox("已經有同名的試管種類"); return; }
+  if (recIndex >= 0) list[recIndex] = rec; else list.push(rec);
+  $("#recSaveBtn").disabled = true;
+  const ok = await saveRefPart(recPart, list, recIndex >= 0 ? "已更新" : "已新增");
+  $("#recSaveBtn").disabled = false;
+  if (ok) $("#recModal").classList.add("hidden");
+};
+$("#recDelBtn").onclick = async () => {
+  const r = reference[recPart][recIndex];
+  let extra = "";
+  if (recPart === "items") {
+    const keys = Engine.splitList(r.alias).concat([r.name]).map(Engine.nt);
+    const used = (reference.packages || []).filter(p => Engine.splitList(p.content).map(Engine.nt).some(k => keys.includes(k)));
+    if (used.length) extra = `\n\n注意：套組 ${used.map(p => "「" + p.name + "」").join("、")} 有用到它，刪除後那些套組會出現錯誤。`;
+  }
+  if (recPart === "tubeTypes") { const u = usedBy(r.name); if (u.length) extra = `\n\n${u.join("、")} 仍設定這個種類，刪除後它們的種類會顯示為未設定。`; }
+  if (!await confirmBox(`確定刪除「${r.name}」？${extra}`, "刪除")) return;
+  const ok = await saveRefPart(recPart, reference[recPart].filter((_, j) => j !== recIndex), "已刪除");
+  if (ok) $("#recModal").classList.add("hidden");
+};
+
+// ---------- 套組編輯（方案套組或共用套組）
+let pkgEdit = { scope: "", index: -1 };
+const listOf = scope => scope ? (planById(scope) || { packages: [] }).packages : reference.packages;
+const keysOf = p => Engine.splitList(p.alias).concat(p.name ? [p.name] : []).map(Engine.nt);
+function pkgDraft() { return { name: $("#pName").value.trim(), alias: $("#pAlias").value.trim(), content: Engine.normalizeInput($("#pContent").value), price: $("#pPrice").value.trim() }; }
+function refWithDraft(draft, scope) {
+  const next = clone(reference);
+  const listIn = s => s ? next.plans.find(p => p.id === s).packages : next.packages;
+  if (pkgEdit.index >= 0) listIn(pkgEdit.scope).splice(pkgEdit.index, 1);
+  listIn(scope).push(draft);
+  return next;
+}
+function pkgPreview() {
+  const draft = pkgDraft(), scope = $("#pScope").value;
+  const c = Engine.create(refWithDraft(draft, scope), scope || viewPlan).checkPackage(draft);
+  $("#pkPreview").textContent = c.codes || "—";
+  const msgs = c.errs.concat(c.warns);
+  $("#pkErr").textContent = msgs.join("\n");
+  document.querySelectorAll(".pkErrRow").forEach(e => e.classList.toggle("hidden", !msgs.length));
+  $("#pSumBtn").textContent = c.sum !== null && draft.content ? `（單價合計 $${money(c.sum)}，點此帶入）` : "";
+  $("#pSumBtn").dataset.sum = c.sum ?? "";
+  return c;
+}
+function openPkg(i, scope, preset) {
+  scope = scope || "";
+  pkgEdit = { scope, index: i };
+  const p = i >= 0 ? listOf(scope)[i] : Object.assign({ name: "", alias: "", content: "", price: "" }, preset || {});
+  $("#pScope").innerHTML = accessiblePlans().map(pl => `<option value="${esc(pl.id)}">方案：${esc(pl.name)}</option>`).join("") + `<option value="">共用套組（所有方案）</option>`;
+  $("#pScope").value = scope;
+  $("#pkgTitle").textContent = i >= 0 ? `修改套組：${p.name}` : "新增套組";
+  $("#pName").value = p.name || ""; $("#pAlias").value = p.alias || ""; $("#pContent").value = p.content || "";
+  $("#pPrice").value = Engine.toPrice(p.price) ?? "";
+  $("#pkgDelBtn").classList.toggle("hidden", i < 0);
+  $("#pSuggest").innerHTML = "";
+  $("#pkgModal").classList.remove("hidden");
+  pkgPreview();
+  setTimeout(() => $("#pName").focus(), 50);
+}
+$("#pkgCancelBtn").onclick = () => $("#pkgModal").classList.add("hidden");
+["#pName", "#pAlias", "#pPrice"].forEach(s => $(s).addEventListener("input", pkgPreview));
+$("#pScope").addEventListener("change", pkgPreview);
+$("#pContent").addEventListener("input", () => { suggestFor($("#pContent"), $("#pSuggest"), () => { $("#pContent").dispatchEvent(new Event("input")); }); pkgPreview(); });
+$("#pSumBtn").onclick = () => { if ($("#pSumBtn").dataset.sum !== "") { $("#pPrice").value = $("#pSumBtn").dataset.sum; pkgPreview(); } };
+$("#pkgSaveBtn").onclick = async () => {
+  const d = pkgDraft(), scope = $("#pScope").value;
+  if (!d.name && !d.alias) { alertBox("請填寫套組名稱或簡稱"); return; }
+  if (!d.content) { alertBox("請填寫醫令內容"); return; }
+  const keys = keysOf(d);
+  const same = listOf(scope).filter((p, i) => !(scope === pkgEdit.scope && i === pkgEdit.index));
+  const dup = same.find(p => keysOf(p).some(k => keys.includes(k)));
+  if (dup) { alertBox(`簡稱或名稱和${scope ? "這個方案裡" : "共用"}的套組「${dup.name}」重複了，請換一個。`); return; }
+  const c = pkgPreview();
+  if (c.errs.length && !await confirmBox("這個套組有問題：\n" + c.errs.join("\n") + "\n\n仍要儲存嗎？", "仍要儲存", false)) return;
+  const rec = { name: d.name, alias: d.alias, content: d.content, price: d.price === "" ? "" : Number(d.price) };
+  const next = clone(reference);
+  const listIn = s => s ? next.plans.find(p => p.id === s).packages : next.packages;
+  if (pkgEdit.index >= 0 && pkgEdit.scope === scope) listIn(scope)[pkgEdit.index] = rec;
+  else { if (pkgEdit.index >= 0) listIn(pkgEdit.scope).splice(pkgEdit.index, 1); listIn(scope).push(rec); }
+  $("#pkgSaveBtn").disabled = true;
+  if (await commitSetup(next, pkgEdit.index >= 0 ? "套組已更新" : "已新增套組")) $("#pkgModal").classList.add("hidden");
+  $("#pkgSaveBtn").disabled = false;
+};
+$("#pkgDelBtn").onclick = async () => {
+  const p = listOf(pkgEdit.scope)[pkgEdit.index];
+  const mine = keysOf(p);
+  const used = Engine.effectivePackages(reference, pkgEdit.scope || viewPlan).filter(q => q !== p &&
+    Engine.splitList(q.content).map(Engine.nt).some(k => mine.includes(k)));
+  const extra = used.length ? `\n\n注意：套組 ${used.map(q => "「" + q.name + "」").join("、")} 的內容有用到它，刪除後那些套組會出現錯誤。` : "";
+  if (!await confirmBox(`確定刪除套組「${p.name}」？${extra}`, "刪除")) return;
+  const next = clone(reference);
+  (pkgEdit.scope ? next.plans.find(x => x.id === pkgEdit.scope).packages : next.packages).splice(pkgEdit.index, 1);
+  if (await commitSetup(next, "已刪除套組")) $("#pkgModal").classList.add("hidden");
+};
+
+// ---------- 費用批次修改
+let feeDirty = new Map();     // id → {subsidy?, fee_type?, amount_override?}
+let feeSel = new Set();
+function parseSerialQuery(q) {
+  const parts = q.split(/[,，、\s]+/).filter(Boolean);
+  if (!parts.length) return null;
+  const set = new Set();
+  for (const p of parts) {
+    const m = p.match(/^(\d+)[-~～](\d+)$/);
+    if (m) { let a = +m[1], b = +m[2]; if (a > b) [a, b] = [b, a]; if (b - a > 5000) return null; for (let i = a; i <= b; i++) set.add(i); }
+    else if (/^\d+$/.test(p)) set.add(+p);
+    else return null;
+  }
+  return set;
+}
+function feeView(r) {
+  const d = feeDirty.get(r.id) || {};
+  const m = Object.assign({}, r, d);
+  return Object.assign(m, engine.computeRow(m.items, m.subsidy, m.fee_type, m.amount_override), { chg: d });
+}
+function feeFiltered() {
+  const q = $("#feeSearch").value.trim();
+  if (!q) return rows;
+  const serials = parseSerialQuery(q);
+  if (serials) return rows.filter(r => serials.has(r.serial));
+  const t = q.toUpperCase();
+  return rows.filter(r => [r.items, r.subsidy, r.fee_type, r.staff].join(" ").toUpperCase().includes(t));
+}
+function feeOptions(cur) {
+  const names = engine.fees.map(f => f.name);
+  const opts = [""].concat(names);
+  if (cur && !names.includes(cur)) opts.push(cur);
+  return opts.map(n => `<option value="${esc(n)}"${n === (cur || "") ? " selected" : ""}>${n ? esc(n) : "（空白）"}</option>`).join("");
+}
+function renderBulkFee() { $("#bulkFee").innerHTML = `<option value="">費用種類</option>` + engine.fees.map(f => `<option value="${esc(f.name)}">${esc(f.name)}</option>`).join(""); }
+function renderFee(force) {
+  if (!force && $("#feeBody").contains(document.activeElement)) return;
+  for (const id of [...feeDirty.keys()]) if (!rows.find(r => r.id === id)) feeDirty.delete(id);
+  for (const id of [...feeSel]) if (!rows.find(r => r.id === id)) feeSel.delete(id);
+  const list = feeFiltered();
+  $("#feeBody").innerHTML = list.map(r => {
+    const v = feeView(r), c = v.chg, err = [v.error, v.fee_error].filter(Boolean).join("\n");
+    const ov = v.amount_override === null || v.amount_override === undefined || v.amount_override === "" ? "" : v.amount_override;
+    return `<tr data-fid="${esc(r.id)}" class="${feeSel.has(r.id) ? "sel" : ""}">
+      <td class="ck"><input type="checkbox" data-act="sel"${feeSel.has(r.id) ? " checked" : ""} aria-label="選取流水號 ${r.serial}"></td>
+      <td class="sn">${r.serial}</td><td class="c-b">${esc(r.items)}</td>
+      <td class="amt${"amount_override" in c ? " chg" : ""}"><input type="number" data-f="amount_override" value="${esc(ov)}" placeholder="${esc(v.auto_amount)}" inputmode="numeric"></td>
+      <td class="sub${"subsidy" in c ? " chg" : ""}"><input type="text" data-f="subsidy" value="${esc(v.subsidy)}"></td>
+      <td class="ft${"fee_type" in c ? " chg" : ""}"><select data-f="fee_type">${feeOptions(v.fee_type)}</select></td>
+      <td class="c-e">${esc(feeText(v))}</td>
+      <td class="c-d ${err ? "err" : ""}">${esc(err)}</td></tr>`;
+  }).join("") || `<tr><td colspan="8" class="muted" style="padding:12px">${rows.length ? "沒有符合的流水號" : "名單還沒有資料"}</td></tr>`;
+  const visible = list.map(r => r.id);
+  $("#feeChkAll").checked = visible.length > 0 && visible.every(id => feeSel.has(id));
+  $("#selN").textContent = feeSel.size;
+  const n = feeDirty.size;
+  $("#feeSaveBtn").disabled = !n; $("#feeUndoBtn").disabled = !n;
+  $("#feeSaveBtn").textContent = n ? `儲存變更（${n} 筆）` : "儲存變更";
+  $("#feeDot").innerHTML = n ? `<span class="badge" title="有未儲存的變更">●</span>` : "";
+}
+function setDirty(id, field, value) {
+  const r = rows.find(x => x.id === id); if (!r) return;
+  if (field === "amount_override") value = value === "" || value === null ? null : Number(value);
+  else value = String(value || "").trim();
+  const orig = field === "amount_override" ? (r.manual_amount ? Number(r.amount_override) : null) : (r[field] || "");
+  const d = Object.assign({}, feeDirty.get(id) || {});
+  if (value === orig) delete d[field]; else d[field] = value;
+  if (Object.keys(d).length) feeDirty.set(id, d); else feeDirty.delete(id);
+}
+$("#feeBody").addEventListener("change", e => {
+  const tr = e.target.closest("tr[data-fid]"); if (!tr) return;
+  const id = tr.dataset.fid;
+  if (e.target.dataset.act === "sel") { e.target.checked ? feeSel.add(id) : feeSel.delete(id); }
+  else if (e.target.dataset.f) setDirty(id, e.target.dataset.f, e.target.value);
+  renderFee(true);
+});
+$("#feeBody").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input[data-f]")) e.target.blur(); });
+$("#feeSearch").addEventListener("input", () => renderFee(true));
+$("#feeChkAll").addEventListener("change", e => { feeFiltered().forEach(r => e.target.checked ? feeSel.add(r.id) : feeSel.delete(r.id)); renderFee(true); });
+$("#feeSelAll").onclick = () => { feeFiltered().forEach(r => feeSel.add(r.id)); renderFee(true); };
+$("#feeSelNone").onclick = () => { feeSel.clear(); renderFee(true); };
+function bulk(field, value, label) {
+  if (!feeSel.size) { toast("請先勾選要修改的流水號"); return; }
+  feeSel.forEach(id => setDirty(id, field, value));
+  renderFee(true);
+  toast(`已把 ${feeSel.size} 筆的${label}，記得按「儲存變更」`);
+}
+$("#bulkFeeBtn").onclick = () => { const v = $("#bulkFee").value; if (!v) { toast("請先選擇費用種類"); return; } bulk("fee_type", v, `費用種類改成「${v}」`); };
+$("#bulkSubBtn").onclick = () => { const v = $("#bulkSub").value.trim(); if (!v) { toast("請先輸入補助內容"); return; } bulk("subsidy", v, `補助改成「${v}」`); };
+$("#bulkSubClear").onclick = () => bulk("subsidy", "", "補助清空");
+$("#feeUndoBtn").onclick = async () => { if (await confirmBox(`放棄 ${feeDirty.size} 筆尚未儲存的變更？`, "放棄變更")) { feeDirty.clear(); renderFee(true); } };
+$("#feeSaveBtn").onclick = async () => {
+  const list = [];
+  for (const [id, d] of feeDirty) {
+    const r = rows.find(x => x.id === id); if (!r) continue;
+    const m = Object.assign({ subsidy: r.subsidy, fee_type: r.fee_type, amount_override: r.manual_amount ? r.amount_override : null }, d);
+    list.push({ id, plan: currentPlan, sid: curSid(), serial: r.serial, items: r.items, subsidy: m.subsidy, fee_type: m.fee_type, amount_override: m.amount_override, staff: r.staff });
+  }
+  if (!list.length) return;
+  $("#feeSaveBtn").disabled = true; $("#feeSaveBtn").textContent = "儲存中…";
+  try {
+    await Backend.call("saveRows", list, isAdmin());
+    feeDirty.clear();
+    toast(`已儲存 ${list.length} 筆費用變更`);
+    await poll(true);
+  } catch (e) { alertBox("儲存失敗：" + e.message); }
+  renderFee(true);
+};
+
+// ---------- 共用點擊
+document.addEventListener("click", e => {
+  const tg = e.target.closest("[data-tg]");
+  if (tg) { const k = tg.dataset.tg; openTubes.has(k) ? openTubes.delete(k) : openTubes.add(k); renderTubes(); return; }
+  const ch = e.target.closest("[data-check]");
+  if (ch) { toggleCheck(Number(ch.dataset.check), ch.dataset.color, Number(ch.dataset.n) || 1); return; }
+  const tr = e.target.closest("tbody tr");
+  if (!tr) return;
+  // 有選取文字（長按複製）時不要跳去編輯
+  const sel = window.getSelection && String(window.getSelection());
+  if (sel && sel.trim()) return;
+  if (e.target.closest("input,select,button,a")) return;
+  if (tr.dataset.id) editRow(tr.dataset.id);
+  else if (tr.dataset.serial) newAtSerial(Number(tr.dataset.serial));
+  else if (tr.dataset.dbrow !== undefined) { const i = Number(tr.dataset.dbrow); dbPart === "packages" ? openPkg(i, tr.dataset.scope || "") : openRec(i); }
+});
+
+// ---------- 設定
+$("#minRows").value = minRows();
+$("#minRows").addEventListener("change", () => { store.set("minRows", String(Math.max(0, parseInt($("#minRows").value, 10) || 0))); $("#minRows").value = minRows(); renderLists(); });
+$("#newSessionBtn").onclick = async () => {
+  if (!rows.length) { toast("這個方案的名單是空的"); return; }
+  if (!await confirmBox(`確定清空「${planName()}」這一場的 ${rows.length} 筆名單和試管核對？\n（會先自動備份；其他方案、其他場次不受影響）`, "清空")) return;
+  try { const name = await Backend.call("clearPlan", currentPlan, planName(), curSid()); alertBox("已清空。\n備份：" + (name || "無")); resetForm(); poll(true); }
+  catch (e) { alertBox(e.message); }
+};
+$("#reloadRefBtn").onclick = async () => { await loadRef(); toast("資料庫已重新載入"); };
+
+/** Google 版：這台裝置還沒有員工通行碼（或通行碼已經換了）就先問，通過後記住，不用每次輸入 */
+async function staffGate() {
+  for (;;) {
+    let who;
+    try { who = await gas.whoami(); }
+    catch (e) { await alertBox("連不到伺服器：" + e.message + "\n請確認網路後重新整理網頁。"); return false; }
+    if (who.staff) return true;
+    if (who.noCode) { await alertBox("擁有者還沒有設定員工通行碼，暫時不能使用。"); return false; }
+    const had = !!store.get("staffc", "");
+    const code = await dialog((had ? "員工通行碼已經更換，" : "") + "請輸入員工通行碼（第一次在這台裝置使用時輸入一次）", { input: "" });
+    if (code === null || !code.trim()) continue;
+    store.set("staffc", await rawHash("staff", code));
+    const ok = await gas.whoami().then(w => w.staff, () => false);
+    if (ok) { toast("通行碼正確，這台裝置之後不用再輸入"); return true; }
+    store.set("staffc", "");
+    await alertBox("員工通行碼不對，請再試一次。");
+  }
+}
+/** 管理者更換員工通行碼（舊通行碼立刻失效，每台裝置要重新輸入） */
+async function changeStaffCode() {
+  const c1 = await dialog("新的員工通行碼（至少 4 個字）\n換了之後，每台裝置要重新輸入一次。", { input: "" });
+  if (c1 === null) return;
+  if (c1.trim().length < 4) { alertBox("員工通行碼至少 4 個字"); return; }
+  const c2 = await dialog("請再輸入一次新的員工通行碼", { input: "" });
+  if (c2 === null) return;
+  if (c1.trim() !== c2.trim()) { alertBox("兩次輸入的不一樣，請重新設定。"); return; }
+  try { const c = await rawHash("staff", c1); await gas.setStaffCode(c); store.set("staffc", c); toast("員工通行碼已更換"); }
+  catch (e) { alertBox("更換失敗：" + e.message); }
+}
+
+// ---------- 啟動
+(async () => {
+  renderHeader(); renderBulkFee(); renderDb(); resetForm(); renderData();
+  renderTab(location.hash.slice(1));
+  await Promise.all([pickBackend(), pickDownloads(), (async () => {
+    try { const u = window.claude && window.claude.use ? await window.claude.use("user") : null; ownerFlag = u ? !!(await u.isOwner()) : false; } catch (e) { ownerFlag = false; }
+  })()]);
+  if (gas) { ownerFlag = false; if (!await staffGate()) return; }   // Google 版：管理密碼由擁有者在 Apps Script 裡設定
+  else if (Backend.kind === "local" && !(window.claude && window.claude.use)) ownerFlag = true;   // 單機測試時視為擁有者
+  $("#demoNote").textContent = Backend.kind === "gas"
+    ? "Google 版：資料存在擁有者的 Google 試算表，所有開啟這個網址的裝置會同步。"
+    : Backend.kind === "db"
+    ? "預覽版：資料存在 Claude，登入同一帳號的裝置會同步。正式版會改存 Google 試算表。"
+    : "預覽版：目前連不到 Claude 資料庫，資料只存在這台裝置的瀏覽器。";
+  await loadRef(true);
+  renderAdmin();
+  resetForm();
+  // 今天已經進入過這個場次（而且有名字）就直接進去，不再問
+  if (staff() && currentPlan && canAccess(currentPlan)) { rebuild(); renderBulkFee(); renderDb(); recompute(); renderData(); poll(true); }
+  else openStart(true);
+})();
+}
+</script>
+</body>
+</html>
