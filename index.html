@@ -521,14 +521,24 @@ const Engine = (() => {
   }
   function create(ref, planId) {
     const items = ref.items || [], packages = effectivePackages(ref, planId), fees = ref.fees || [];
+    // 查詢索引：每個簡稱／名稱（整理後）→ 第一個符合的資料。只在建立時整理一次，之後每次查詢不用再逐筆整理比對
+    const indexes = new Map();
+    function indexOf(rows) {
+      let m = indexes.get(rows);
+      if (m) return m;
+      m = new Map();
+      for (const r of rows) {
+        // 同一筆先看簡稱、再看名稱；排在前面的資料優先（和逐筆比對的結果相同）
+        for (const a of normalizeInput(r.alias).split(",")) { const k = a ? nt(a) : ""; if (k && !m.has(k)) m.set(k, r); }
+        const k = nt(r.name); if (k && !m.has(k)) m.set(k, r);
+      }
+      indexes.set(rows, m);
+      return m;
+    }
     function find(rows, kw) {
       const key = nt(kw);
       if (!key) return null;
-      for (const r of rows) {
-        for (const a of normalizeInput(r.alias).split(",")) if (a && nt(a) === key) return r;
-        if (nt(r.name) === key) return r;
-      }
-      return null;
+      return indexOf(rows).get(key) || null;
     }
     const findItemAny = kw => find(items, kw);
     const findItem = kw => { const r = find(items, kw); return r && String(r.code || "").trim() ? r : null; };
@@ -669,11 +679,24 @@ const Engine = (() => {
         return (f ? f.name : p.slice(0, i)) + p.slice(i + 1);
       }).join("、");
     }
+    // 算過的結果記住（資料庫一改就會重新建立整個換算器，所以不會用到舊的結果）
+    const rowMemo = new Map(), tubeMemo = new Map();
     function computeRow(itemsText, subsidy, type, override) {
-      const conv = convertItems(itemsText);
-      const amount = override === null || override === undefined || override === "" ? conv.amount : Number(override);
-      const [fee, feeErr] = feeOrder(type, amount, subsidy);
-      return { codes: conv.codes, error: conv.error, amount, auto_amount: conv.amount, fee_order: fee, fee_error: feeErr, fee_label: feeLabel(fee) };
+      const key = JSON.stringify([itemsText, subsidy, type, override]);
+      let r = rowMemo.get(key);
+      if (!r) {
+        const conv = convertItems(itemsText);
+        const amount = override === null || override === undefined || override === "" ? conv.amount : Number(override);
+        const [fee, feeErr] = feeOrder(type, amount, subsidy);
+        r = { codes: conv.codes, error: conv.error, amount, auto_amount: conv.amount, fee_order: fee, fee_error: feeErr, fee_label: feeLabel(fee) };
+        rowMemo.set(key, r);
+      }
+      return Object.assign({}, r);
+    }
+    function tubesMemo(text) {
+      const k = String(text || "");
+      if (!tubeMemo.has(k)) tubeMemo.set(k, tubesForInput(k));
+      return tubeMemo.get(k);
     }
     function summary(rows) {
       const cats = [];
@@ -691,7 +714,7 @@ const Engine = (() => {
           if (c in sums) sums[c] += a;
           total += a;
         }
-        for (const [ck, g] of tubesForInput(r.items)) {
+        for (const [ck, g] of tubesMemo(r.items)) {
           if (!tubes.has(ck)) tubes.set(ck, { key: ck, color: g.color, total: 0, serials: [], types: new Map() });
           const T = tubes.get(ck);
           T.serials.push({ serial: r.serial, n: g.n });
